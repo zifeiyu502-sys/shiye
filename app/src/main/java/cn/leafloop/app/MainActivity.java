@@ -364,36 +364,24 @@ public final class MainActivity extends Screen {
             if (f) follows++;
             if (c) replies++;
             if (i <= 6) {
-                preview.append("
-").append(String.format(Locale.CHINA, "%02d   %3d 秒    ", i, duration))
+                preview.append("\n").append(String.format(Locale.CHINA, "%02d   %3d 秒    ", i, duration))
                         .append(l ? "赞 " : "").append(sv ? "藏 " : "").append(f ? "关 " : "")
                         .append(c ? "AI评" : (!l && !sv && !f ? "仅浏览" : ""));
             }
         }
-        String msg = "本次模拟 " + p.limit + " 篇，预计总耗时约 " + seconds / 60 + " 分 " + seconds % 60 + " 秒。
-"
-                + "预计点赞 " + likes + " 次、收藏 " + saves + " 次、关注 " + follows + " 次、评论 " + replies + " 次。
-" + preview
-                + (p.limit > 6 ? "
-… 仅显示前 6 篇预览" : "")
-                + "
-
-仅在本机随机抽样，不打开小红书，也不消耗 AI 额度。";
+        String msg = "本次模拟 " + p.limit + " 篇，预计总耗时约 " + seconds / 60 + " 分 " + seconds % 60 + " 秒。\n"
+                + "预计点赞 " + likes + " 次、收藏 " + saves + " 次、关注 " + follows + " 次、评论 " + replies + " 次。\n" + preview
+                + (p.limit > 6 ? "\n… 仅显示前 6 篇预览" : "")
+                + "\n\n仅在本机随机抽样，不打开小红书，也不消耗 AI 额度。";
         new AlertDialog.Builder(this).setTitle("模拟运行").setMessage(msg)
                 .setNegativeButton("关闭", null).setPositiveButton("再模拟一次", (d, i) -> simulate()).show();
     }
 
     private void help() {
         new AlertDialog.Builder(this).setTitle("拾页  1.1  ·  使用说明")
-                .setMessage("1   在小红书登录账号，进入首页「发现 → 推荐」双列页面。
-
-"
-                        + "2   回到拾页，点击右上角开启无障碍服务（拾页 · 推荐浏览）。
-
-"
-                        + "3   最高支持单次 1000 篇连续拟人浏览，支持自动点赞、收藏、关注以及接入 DeepSeek 根据笔记内容智能评论。
-
-"
+                .setMessage("1   在小红书登录账号，进入首页「发现 → 推荐」双列页面。\n\n"
+                        + "2   回到拾页，点击右上角开启无障碍服务（拾页 · 推荐浏览）。\n\n"
+                        + "3   最高支持单次 1000 篇连续拟人浏览，支持自动点赞、收藏、关注以及接入 DeepSeek 根据笔记内容智能评论。\n\n"
                         + "4   运行期间遇到弹窗会自动关闭，遇到卡死或加载异常会自动返回推荐页继续运行，无需人工盯守。可通过悬浮窗随时暂停或停止。")
                 .setNegativeButton("关闭", null).setPositiveButton("无障碍设置", (d, i) -> access()).show();
     }
@@ -420,13 +408,8 @@ public final class MainActivity extends Screen {
             }
         }
         final Plan p = plan(key);
-        String msg = "共 " + p.limit + " 篇，每篇随机停留 " + p.minSeconds + "–" + p.maxSeconds + " 秒。
-" + p.summary() + "
-
-"
-                + (p.comment > 0 ? "评论模式：" + (p.autoSend ? "DeepSeek 生成后自动发送（全自动无人值守）" : "悬浮窗逐条确认后发送") + "。
-
-" : "")
+        String msg = "共 " + p.limit + " 篇，每篇随机停留 " + p.minSeconds + "–" + p.maxSeconds + " 秒。\n" + p.summary() + "\n\n"
+                + (p.comment > 0 ? "评论模式：" + (p.autoSend ? "DeepSeek 生成后自动发送（全自动无人值守）" : "悬浮窗逐条确认后发送") + "。\n\n" : "")
                 + "请在 30 秒内切到小红书推荐双列页。全程支持异常自动返回恢复，可随时通过悬浮窗暂停或停止。";
         ask("确认开始养号任务", msg, "打开小红书并开始", () -> {
             FeedService service = FeedService.instance;
@@ -642,8 +625,7 @@ public final class MainActivity extends Screen {
             gap(lines, 7);
             hint(lines, "还没有执行过任务。开始后，这里会显示实时操作记录与结束原因。");
         } else {
-            for (String entry : history.split("
-")) {
+            for (String entry : history.split("\n")) {
                 if (entry.length() < 10) continue;
                 LinearLayout r = pad(line(), 0, 10, 0, 10);
                 r.setGravity(Gravity.TOP);
