@@ -14,7 +14,7 @@ $out = Join-Path $PSScriptRoot "local-output"
 $apk = Join-Path $out "Spark-local.apk"
 function Assert-ToolSuccess { if ($LASTEXITCODE -ne 0) { throw "Build failed: $LASTEXITCODE" } }
 New-Item -ItemType Directory -Force -Path $out, "$out\gen", "$out\classes" | Out-Null
-$manifest = (Get-Content -Raw -Encoding UTF8 -LiteralPath "$src\AndroidManifest.xml").Replace("<manifest ", '<manifest package="cn.leafloop.spark" android:versionCode="200" android:versionName="2.0.0" ')
+$manifest = (Get-Content -Raw -Encoding UTF8 -LiteralPath "$src\AndroidManifest.xml").Replace("<manifest ", '<manifest package="cn.leafloop.spark" android:versionCode="201" android:versionName="2.0.1" ')
 Set-Content -Path "$out\AndroidManifest.xml" -Value $manifest -Encoding utf8
 & "$bt\aapt2.exe" compile --dir "$src\res" -o "$out\res.zip"
 Assert-ToolSuccess

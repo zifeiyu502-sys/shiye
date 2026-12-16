@@ -478,6 +478,59 @@ class UiProbe {
         return index;
     }
 
+    String listSignature() {
+        List<Card> cards = visibleCards(Collections.emptySet());
+        StringBuilder signature = new StringBuilder();
+        for (Card card : cards) {
+            Node n = nodes.get(card.target);
+            signature.append(card.key).append('@').append(n.l / 20).append(':').append(n.t / 24).append(';');
+        }
+        return signature.toString();
+    }
+
+    int listRegion(boolean searchMode) {
+        if (!activeFeed(searchMode) || isVideoNote() || inEditor()) return -1;
+        int best = -1, bestMatches = 0, bestArea = 0;
+        List<Card> cards = visibleCards(Collections.emptySet());
+        for (int i = 0; i < nodes.size(); i++) {
+            Node n = nodes.get(i);
+            if (!n.visible || !n.enabled || n.w() < 680 || n.h() < 330 || n.t > 410 || n.b < 620) continue;
+            boolean container = n.scroll || n.cls.matches(".*(?:RecyclerView|ScrollView|ListView)$")
+                    || n.id.matches(".*(?:recycler|waterfall|feed_list|result_list).*");
+            if (!container) continue;
+            int matches = 0;
+            for (Card card : cards) if (insideNode(card.target, i)) matches++;
+            // Prefer the real result container, not an unrelated full-page scroller.
+            if (matches == 0 && (!n.scroll || !cards.isEmpty())) continue;
+            int area = n.w() * n.h();
+            if (best < 0 || matches > bestMatches || (matches == bestMatches && area > bestArea)) {
+                best = i; bestMatches = matches; bestArea = area;
+            }
+        }
+        return best;
+    }
+
+    boolean hasTwoListCards(int region) {
+        Set<String> keys = new HashSet<>();
+        for (Card card : visibleCards(Collections.emptySet())) {
+            if (insideNode(card.target, region)) keys.add(card.key);
+        }
+        return keys.size() >= 2;
+    }
+
+    boolean sameListBounds(UiProbe previous, int current, int old) {
+        Node a = nodes.get(current), b = previous.nodes.get(old);
+        return Math.abs(a.l - b.l) <= 10 && Math.abs(a.t - b.t) <= 10 &&
+                Math.abs(a.r - b.r) <= 10 && Math.abs(a.b - b.b) <= 10;
+    }
+
+    private boolean insideNode(int index, int container) {
+        for (int limit = 0, i = index; i >= 0 && limit < 24; limit++, i = nodes.get(i).parent) {
+            if (i == container) return true;
+        }
+        return false;
+    }
+
     boolean isVideoNote() {
         return videoRail();
     }

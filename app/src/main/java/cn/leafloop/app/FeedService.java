@@ -1,6 +1,7 @@
 package cn.leafloop.app;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.GestureDescription;
 import android.app.KeyguardManager;
 import android.content.Intent;
 import android.graphics.*;
@@ -359,16 +360,6 @@ public final class FeedService extends AccessibilityService {
             return;
         }
 
-        if (seen.size() > 260) {
-            Iterator<String> it = seen.iterator();
-            int removed = 0;
-            while (it.hasNext() && removed < 80) {
-                it.next();
-                it.remove();
-                removed++;
-            }
-        }
-
         List<UiProbe.Card> candidates = f.visibleCards(seen);
         UiProbe.Card matchedCard = null;
         int screenSkipped = 0;
@@ -405,12 +396,7 @@ public final class FeedService extends AccessibilityService {
             } else {
                 report("列表下一屏");
             }
-            boolean moved = f.scrollList(plan.searchMode);
-            if (!moved) {
-                stopForPageChange("滑动未响应");
-                return;
-            }
-            after(gaussianDelay(2100, 480), this::choose);
+            advanceList(f, new ScrollRecovery());
             return;
         }
 
@@ -441,6 +427,74 @@ public final class FeedService extends AccessibilityService {
             }
             deadline = now() + 6500;
             after(gaussianDelay(1350, 280), this::opened);
+        });
+    }
+
+    private void advanceList(Frame f, ScrollRecovery recovery) {
+        if (!f.activeFeed(plan.searchMode)) {
+            stopForPageChange("无法确认原列表，不执行滑动");
+            return;
+        }
+        final String before = f.listSignature();
+        final int listWindow = f.window;
+        final ScrollRecovery.Action action = recovery.take();
+        if (action == ScrollRecovery.Action.STOP) {
+            stopRun("列表仍未移动：已等待、重试并尝试复位。任务已停止");
+            return;
+        }
+        if (action == ScrollRecovery.Action.GESTURE) {
+            report("滚动控件未移动，核对原列表后尝试手势");
+            after(350, fresh -> {
+                if (!fresh.activeFeed(plan.searchMode) || fresh.window != listWindow) {
+                    stopForPageChange("列表窗口已变，不执行滑动");
+                } else if (ScrollRecovery.viewportChanged(before, fresh.listSignature())) {
+                    choose(fresh);
+                } else {
+                    boolean sent = fresh.swipeVerifiedList(plan.searchMode, listWindow, before);
+                    checkListAdvance(recovery, before, listWindow, sent ? 1450 : 450, now() + 2300);
+                }
+            });
+            return;
+        }
+        boolean sent;
+        switch (action) {
+            case FORWARD:
+                sent = f.scrollList(plan.searchMode, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+                break;
+            case DOWN:
+                report("列表暂未移动，改用向下滚动重试");
+                sent = f.scrollList(plan.searchMode,
+                        AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.getId());
+                break;
+            case RESET:
+                report("正在复位列表，保留已浏览记录");
+                int tab = plan.searchMode ? -1 : f.recommendTab();
+                sent = tab >= 0 && f.pressNode(tab);
+                if (!sent) sent = f.scrollList(plan.searchMode, AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
+                break;
+            default: return;
+        }
+        long wait = sent ? 1400 : 500;
+        checkListAdvance(recovery, before, listWindow, wait, now() + (sent ? 3600 : 1800));
+    }
+
+    private void checkListAdvance(ScrollRecovery recovery, String before, int listWindow,
+                                  long wait, long until) {
+        after(wait, frame -> {
+            if (frame.inEditor() || frame.detail() || frame.isVideoNote() || frame.window != listWindow) {
+                stopForPageChange("已离开原列表，不执行滑动");
+            } else if (frame.activeFeed(plan.searchMode)) {
+                if (ScrollRecovery.viewportChanged(before, frame.listSignature())) {
+                    report("列表已恢复，继续任务");
+                    choose(frame);
+                } else {
+                    advanceList(frame, recovery);
+                }
+            } else if (now() < until) {
+                checkListAdvance(recovery, before, listWindow, 450, until);
+            } else {
+                stopForPageChange("列表复位后没能确认原页面");
+            }
         });
     }
 
@@ -874,10 +928,62 @@ public final class FeedService extends AccessibilityService {
             return act(index, AccessibilityNodeInfo.ACTION_CLICK, null);
         }
 
-        boolean scrollList(boolean searchMode) {
+        boolean scrollList(boolean searchMode, int action) {
             if (!activeFeed(searchMode)) return false;
-            int index = scroller();
-            return index >= 0 && act(index, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null);
+            int index = listRegion(searchMode);
+            if (index < 0) return false;
+            AccessibilityNodeInfo item = raw.get(index);
+            if (!item.refresh() || item.getWindowId() != window || !item.isScrollable()) return false;
+            return act(index, action, null);
+        }
+
+        boolean swipeVerifiedList(boolean searchMode, int expectedWindow, String expectedCards) {
+            int index = listRegion(searchMode);
+            if (index < 0 || !hasTwoListCards(index)) return false;
+            AccessibilityNodeInfo viewport = raw.get(index);
+            if (!viewport.refresh() || !target(viewport) || !viewport.isVisibleToUser()
+                    || !viewport.isEnabled() || viewport.getWindowId() != expectedWindow) return false;
+            Rect region = new Rect();
+            viewport.getBoundsInScreen(region);
+            if (!region.intersect(0, 0, metrics.widthPixels, metrics.heightPixels)) return false;
+            region.inset(dp(16), dp(18));
+            boolean bounded = region.width() >= dp(140) && region.height() >= dp(170);
+            if (!bounded) return false;
+            int y0 = region.top + region.height() * 4 / 5;
+            int y1 = region.top + region.height() / 4;
+            Rect hud = new Rect();
+            if (banner != null && banner.isShown()) {
+                int[] xy = new int[2];
+                banner.getLocationOnScreen(xy);
+                hud.set(xy[0], xy[1], xy[0] + banner.getWidth(), xy[1] + banner.getHeight());
+                hud.inset(-dp(8), -dp(8));
+            }
+            int x = -1;
+            for (int part : new int[]{2, 1, 3}) {
+                int candidate = region.left + region.width() * part / 4;
+                if (!Rect.intersects(hud, new Rect(candidate - dp(6), y1, candidate + dp(6), y0 + 1))) {
+                    x = candidate;
+                    break;
+                }
+            }
+            AccessibilityNodeInfo active = getXhsRoot();
+            if (active == null) return false;
+            try (Frame fresh = new Frame()) {
+                fresh.capture(active);
+                int newIndex = fresh.listRegion(searchMode);
+                if (!ScrollRecovery.allowGesture(fresh.activeFeed(searchMode),
+                        isLocked() || fresh.hardBlocked() || fresh.tempLimited() || fresh.dismissPopup() >= 0,
+                        expectedWindow == fresh.window && expectedWindow == window,
+                        !expectedCards.isEmpty() && expectedCards.equals(fresh.listSignature())
+                                && newIndex >= 0 && fresh.hasTwoListCards(newIndex),
+                        newIndex >= 0 && fresh.sameListBounds(this, newIndex, index), x >= 0)) return false;
+            }
+            Path motion = new Path();
+            motion.moveTo(x, y0);
+            motion.lineTo(x, y1);
+            GestureDescription g = new GestureDescription.Builder()
+                    .addStroke(new GestureDescription.StrokeDescription(motion, 0, 450)).build();
+            return available() && !paused && !isLocked() && dispatchGesture(g, null, null);
         }
 
         @Override public void close() {

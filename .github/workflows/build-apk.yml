@@ -27,14 +27,13 @@ jobs:
         run: |
           src=app/src/main/java/cn/leafloop/app
           mkdir -p check
-          javac -encoding UTF-8 -d check "$src/UiProbe.java" "$src/RunSafety.java" tests/ProbeFixture.java tests/RunSafetyFixture.java tests/VideoFlowFixture.java
+          javac -encoding UTF-8 -d check "$src/UiProbe.java" "$src/RunSafety.java" tests/ProbeFixture.java tests/RunSafetyFixture.java "$src/ScrollRecovery.java" tests/VideoFlowFixture.java tests/ScrollRecoveryFixture.java
           java -cp check cn.leafloop.app.ProbeFixture
           java -cp check cn.leafloop.app.RunSafetyFixture
           java -cp check cn.leafloop.app.VideoFlowFixture
-          if grep -nE 'dispatchGesture|swipeDetail|swipeCarousel' "$src/FeedService.java"; then
-            echo 'Unexpected unscoped gesture in service'
-            exit 1
-          fi
+          java -cp check cn.leafloop.app.ScrollRecoveryFixture
+          test "$(grep -c 'dispatchGesture(' "$src/FeedService.java")" -eq 1
+          ! grep -nE 'swipeDetail|swipeCarousel' "$src/FeedService.java"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -50,12 +49,12 @@ jobs:
           tool="$ANDROID_HOME/build-tools/35.0.0"
           if [ ! -x "$tool/aapt" ]; then tool="$(find "$ANDROID_HOME/build-tools" -name aapt -printf '%h\n' | sort -V | tail -1)"; fi
           "$tool/aapt" dump badging "$apk" > check/apk.txt
-          grep -F "package: name='cn.leafloop.spark' versionCode='200' versionName='2.0.0'" check/apk.txt
+          grep -F "package: name='cn.leafloop.spark' versionCode='201' versionName='2.0.1'" check/apk.txt
           grep -F "application-label:'星火'" check/apk.txt
           "$tool/apksigner" verify "$apk"
-          cp "$apk" check/Spark-2.0.0-debug.apk
+          cp "$apk" check/Spark-2.0.1-debug.apk
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Spark-2.0.0-debug
-          path: check/Spark-2.0.0-debug.apk
+          name: Spark-2.0.1-debug
+          path: check/Spark-2.0.1-debug.apk

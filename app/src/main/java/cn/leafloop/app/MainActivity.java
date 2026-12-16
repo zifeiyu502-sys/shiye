@@ -518,11 +518,11 @@ public final class MainActivity extends Screen {
     }
 
     private void help() {
-        new AlertDialog.Builder(this).setTitle("星火  2.0  ·  使用说明")
+        new AlertDialog.Builder(this).setTitle("星火  2.0.1  ·  使用说明")
                 .setMessage("1   支持「发现推荐页」与「关键词搜索」双模式浏览，可在主页「浏览入口与行业定向」中自由配置。\n\n"
                         + "2   开启「行业关键词识别」并填入关键词后，仅标题或卡片包含目标行业词的笔记才会点进阅读互动，其余自动滑动跳过。\n\n"
                         + "3   回到星火，点击右上角开启无障碍服务（星火 · 推荐浏览），支持单次最高 1000 篇连续浏览与 DeepSeek 智能评论。\n\n"
-                        + "4   建议先用「仅浏览（不互动）」跑几篇。视频和图文详情保持原地，只有返回原列表才翻页。\n\n"
+                        + "4   建议先用「仅浏览（不互动）」跑几篇。视频和图文详情保持原地。列表滑不动会自动等待、重试与复位。\n\n"
                         + "5   运行期间遇到弹窗、验证、频率限制、锁屏或离开小红书会停止，请手动处理后重新开始。")
                 .setNegativeButton("关闭", null).setPositiveButton("无障碍设置", (d, i) -> access()).show();
     }
