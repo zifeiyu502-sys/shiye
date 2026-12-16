@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 class UiProbe {
     private static final Map<String, Pattern> LABELS = new HashMap<>();
     private static final Pattern MARK = Pattern.compile("(?:^|[,， ])(?:已选中|已选择|选中|已点赞|已赞|已收藏|已关注)(?:$|[,， ])");
-    private static final Pattern PAGE_FRACTION = Pattern.compile("(?:^|[^\\d])(\\d{1,2})\\s*/\\s*(\\d{1,2})(?:$|[^\\d])");
+    private static final Pattern PAGE_FRACTION = Pattern.compile("^\\s*(\\d{1,2})\\s*/\\s*(\\d{1,2})\\s*$");
 
     static final class Node {
         int parent, l, t, r, b;
@@ -53,7 +53,7 @@ class UiProbe {
     static final class CarouselInfo {
         final int currentPage;
         final int totalPages;
-        final int l, t, r, b; // thousandths
+        final int l, t, r, b;
         CarouselInfo(int currentPage, int totalPages, int l, int t, int r, int b) {
             this.currentPage = currentPage;
             this.totalPages = totalPages;
@@ -81,9 +81,9 @@ class UiProbe {
     private static final Pattern TEXT = Pattern.compile("[\\p{L}]");
     private static final String TAIL = "(?:[,， ·]*+\\d++(?:\\.\\d++)?[万wWkK+]*+|[,， ]*+按钮|[,， ]*+(?:已|未)?选中){0,3}";
     private static final String PROMPT = "(?:说点(?:什么|啥)|写(?:下|个)?评论|发表评论|留下你的评论|友善评论|发条评论|来评论|参与讨论)(?:吧)?[~～.。…！! ]*";
-    private static final String LIKE = "(?:未点赞|未赞|点赞|赞)" + TAIL;
-    private static final String LIKED = "(?:已点赞|已赞|取消点赞|取消赞|取消喜欢)" + TAIL;
-    private static final String SAVE = "(?:未收藏|收藏)" + TAIL;
+    private static final String LIKE = "(?:未点赞|未赞|点赞|赞|喜欢)" + TAIL;
+    private static final String LIKED = "(?:已点赞|已赞|取消点赞|取消赞|取消喜欢|已喜欢)" + TAIL;
+    private static final String SAVE = "(?:未收藏|收藏|加入收藏)" + TAIL;
     private static final String SAVED = "(?:已收藏|取消收藏)" + TAIL;
     private static final String FOLLOW = "(?:[+＋]\\s*)?关注(?:作者|TA)?" + TAIL;
     private static final String FOLLOWED = "(?:已关注|互相关注|取消关注|已申请|请求中)" + TAIL;
@@ -113,18 +113,37 @@ class UiProbe {
 
     /**
      * 严格检测图文详情页是否确实为【多图笔记】且未滑到最后一张。
-     * 单图笔记没有页码计数/分页指示器，返回 null，彻底杜绝横滑误触进入作者个人主页！
+     * 必须同时存在轮播容器与分页指示，彻底防止单图正文出现“1/2”被误横滑进作者主页。
      */
     CarouselInfo detectMultiImageCarousel() {
         if (!detail() || isVideoNote()) return null;
+
+        int imgL = -1, imgT = -1, imgR = -1, imgB = -1;
+        int bestArea = 0;
+        for (Node n : nodes) {
+            if (!n.visible || n.t < 90 || n.b > 780) continue;
+            boolean isPager = n.cls.contains("ViewPager")
+                    || n.id.matches(".*(?:viewpager|image_pager|media_pager|photo_pager|note_image|gallery).*");
+            if (isPager && n.w() >= 750 && n.h() >= 220) {
+                int area = n.w() * n.h();
+                if (area > bestArea) {
+                    bestArea = area;
+                    imgL = Math.max(40, n.l);
+                    imgT = Math.max(120, n.t);
+                    imgR = Math.min(960, n.r);
+                    imgB = Math.min(740, n.b);
+                }
+            }
+        }
+        if (bestArea == 0) return null;
 
         int curPage = -1;
         int totalPages = -1;
 
         for (Node n : nodes) {
-            if (!n.visible || n.y() < 90 || n.y() > 760) continue;
-            String combined = n.all().trim();
-            if (combined.isEmpty() || combined.length() > 24) continue;
+            if (!n.visible || n.y() < 90 || n.y() > 740) continue;
+            String combined = n.label().trim();
+            if (combined.isEmpty() || combined.length() > 14) continue;
 
             Matcher m = PAGE_FRACTION.matcher(combined);
             if (m.find()) {
@@ -137,21 +156,6 @@ class UiProbe {
                         break;
                     }
                 } catch (NumberFormatException ignored) {}
-            }
-
-            if (combined.matches(".*第\\s*\\d{1,2}\\s*张.*共\\s*\\d{1,2}\\s*张.*")) {
-                Matcher digits = Pattern.compile("\\d{1,2}").matcher(combined);
-                if (digits.find()) {
-                    int c = Integer.parseInt(digits.group());
-                    if (digits.find()) {
-                        int t = Integer.parseInt(digits.group());
-                        if (c >= 1 && t >= 2 && t <= 18 && c <= t) {
-                            curPage = c;
-                            totalPages = t;
-                            break;
-                        }
-                    }
-                }
             }
         }
 
@@ -184,24 +188,6 @@ class UiProbe {
 
         if (totalPages < 2 || curPage >= totalPages) {
             return null;
-        }
-
-        int imgL = 60, imgT = 160, imgR = 940, imgB = 560;
-        int bestArea = 0;
-        for (Node n : nodes) {
-            if (!n.visible || n.t < 90 || n.b > 780) continue;
-            boolean isPager = n.cls.contains("ViewPager")
-                    || n.id.matches(".*(?:viewpager|image_pager|media_pager|photo_pager|note_image|gallery).*");
-            if (isPager && n.w() >= 750 && n.h() >= 220) {
-                int area = n.w() * n.h();
-                if (area > bestArea) {
-                    bestArea = area;
-                    imgL = Math.max(40, n.l);
-                    imgT = Math.max(120, n.t);
-                    imgR = Math.min(960, n.r);
-                    imgB = Math.min(740, n.b);
-                }
-            }
         }
 
         return new CarouselInfo(curPage, totalPages, imgL, imgT, imgR, imgB);
@@ -485,17 +471,36 @@ class UiProbe {
         return videoRail();
     }
 
+    /**
+     * 增强版视频全屏页识别：
+     * 检测右侧竖排操作栏（赞/藏/评任意命中2项，或存在视频进度条/播放器节点）。
+     */
     private boolean videoRail() {
-        boolean save = false, comment = false;
-        for (Node n : nodes) if (n.visible && n.x() > 800 && n.y() > 300 && n.y() < 920) {
-            save |= n.matches(SAVE + "|" + SAVED);
-            comment |= n.matches(COMMENT);
+        int rightRailHits = 0;
+        boolean hasSeekOrPlayer = false;
+        for (Node n : nodes) {
+            if (!n.visible) continue;
+            if (n.x() > 780 && n.y() > 240 && n.y() < 920) {
+                if (n.matches(LIKE + "|" + LIKED + "|" + SAVE + "|" + SAVED + "|" + COMMENT)) {
+                    rightRailHits++;
+                }
+            }
+            if (n.cls.contains("SeekBar")
+                    || n.id.matches(".*(?:video_player|player_view|seek_bar|video_progress|surface_view|texture_view|ijk_player).*")
+                    || n.matches("(?:暂停|播放|视频进度|快进|倍速)(?:[,， ]*按钮)?")) {
+                hasSeekOrPlayer = true;
+            }
         }
-        return save && comment;
+        return rightRailHits >= 2 || (hasSeekOrPlayer && rightRailHits >= 1);
     }
 
     private boolean inActions(Node n, boolean video) {
-        return (n.y() > 815 && n.x() > 320) || (video && n.x() > 800 && n.y() > 280);
+        if (video) {
+            // 视频全屏页赞藏评在右侧竖排 (x > 780, y > 240)
+            return n.x() > 780 && n.y() > 240 && n.y() < 950;
+        }
+        // 图文笔记赞藏评在底部横排 (y > 800, x > 320)
+        return n.y() > 800 && n.x() > 320;
     }
 
     boolean detail() {
@@ -510,7 +515,7 @@ class UiProbe {
                 actions |= n.matches(LIKE + "|" + LIKED + "|" + SAVE + "|" + SAVED);
             }
         }
-        return (prompt && (actions || header)) || (comment && actions && (header || video));
+        return (prompt && (actions || header)) || (comment && actions && (header || video)) || video;
     }
 
     boolean commentDrawerOpen() {
@@ -594,13 +599,21 @@ class UiProbe {
 
     private int unique(String regex, int role) {
         int found = -1;
-        boolean video = (role == 0 || role == 5) && videoRail();
+        boolean video = videoRail();
         for (int i = 0; i < nodes.size(); i++) {
             Node n = nodes.get(i);
             if (!n.visible || !n.enabled || !n.matches(regex)) continue;
             if ((role == 0 || role == 5) && !inActions(n, video)) continue;
-            if (role == 1 && (n.y() > 210 || n.x() < 440)) continue;
-            if (role == 2 && (n.y() < 800 || n.x() > 620)) continue;
+            if (role == 1) {
+                if (video) {
+                    // 视频页关注按钮在右侧头像下方 (x > 780, y 在 220~660 之间)
+                    if (n.x() < 780 || n.y() < 220 || n.y() > 660) continue;
+                } else {
+                    // 图文页关注按钮在顶部导航栏 (y <= 210, x >= 440)
+                    if (n.y() > 210 || n.x() < 440) continue;
+                }
+            }
+            if (role == 2 && (n.y() < 800 || n.x() > 680)) continue;
             if (role == 3 && (n.x() < 550 || n.y() < 250)) continue;
             if (role == 4 && (n.y() > 180 || n.x() > 240)) continue;
             int target = clickable(i, role == 2 ? 850 : 360, 180);
@@ -609,8 +622,9 @@ class UiProbe {
                     || n.all().matches(".*(?:已赞|已点赞|已收藏|已关注|取消|已喜欢|互相关注|回关|已申请).*"))) {
                 return -1;
             }
-            if (found >= 0 && target != found) return -1;
-            found = target;
+            if (found < 0) {
+                found = target;
+            }
         }
         return found;
     }
@@ -636,9 +650,15 @@ class UiProbe {
     }
 
     boolean confirmedFollow() {
+        boolean video = videoRail();
         for (int i = 0; i < nodes.size(); i++) {
             Node n = nodes.get(i);
-            if (!n.visible || n.y() > 210 || n.x() < 440) continue;
+            if (!n.visible) continue;
+            if (video) {
+                if (n.x() < 780 || n.y() < 220 || n.y() > 660) continue;
+            } else {
+                if (n.y() > 210 || n.x() < 440) continue;
+            }
             if (n.matches(FOLLOWED) || (n.matches(FOLLOW) && marked(i))) return true;
         }
         return false;
