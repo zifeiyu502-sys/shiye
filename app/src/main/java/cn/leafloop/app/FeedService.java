@@ -72,15 +72,15 @@ public final class FeedService extends AccessibilityService {
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm != null && Build.VERSION.SDK_INT >= 26) {
                 NotificationChannel ch = new NotificationChannel(
-                        CHANNEL_ID, "拾页助手运行保活", NotificationManager.IMPORTANCE_LOW);
+                        CHANNEL_ID, "星火运行保活", NotificationManager.IMPORTANCE_LOW);
                 ch.setShowBadge(false);
                 nm.createNotificationChannel(ch);
             }
             Notification.Builder b = Build.VERSION.SDK_INT >= 26
                     ? new Notification.Builder(this, CHANNEL_ID)
                     : new Notification.Builder(this);
-            Notification notif = b.setContentTitle("拾页助手正在运行")
-                    .setContentText("正在执行拟人浏览任务，请保持后台运行")
+            Notification notif = b.setContentTitle("星火正在运行")
+                    .setContentText("星火引擎正在后台运行，请保持后台锁定")
                     .setSmallIcon(android.R.drawable.ic_media_play)
                     .setOngoing(true)
                     .build();
@@ -571,7 +571,6 @@ public final class FeedService extends AccessibilityService {
 
         for (UiProbe.Card c : candidates) {
             if (plan.matchesIndustry(c.rawTitle)) {
-                // 20% 概率跳过首张候选卡片，模拟人眼在双列流中挑选感兴趣封面的随机性
                 if (candidates.size() > 1 && matchedCard == null
                         && ThreadLocalRandom.current().nextInt(100) < 20) {
                     seen.add(c.key);
@@ -627,7 +626,6 @@ public final class FeedService extends AccessibilityService {
         anchor = draft = null;
         currentIsVideo = false;
 
-        // 拟人化：看到封面后先停顿 0.65~1.55 秒模拟扫一眼标题，再点击进入
         long glanceMs = gaussianDelay(980, 260);
         String prefix = plan.hasIndustryFilter() ? "瞄中行业词封面：" : "看到感兴趣封面：";
         report(prefix + cardKey.substring(0, Math.min(8, cardKey.length())) + "…");
@@ -637,7 +635,6 @@ public final class FeedService extends AccessibilityService {
                 choose(tapFrame);
                 return;
             }
-            // 重新在当前帧匹配同 key 卡片（防止期间列表微动），找不到则退回原 target 索引
             int tapIndex = targetCard.target;
             for (UiProbe.Card fresh : tapFrame.visibleCards(Collections.emptySet())) {
                 if (fresh.key.equals(cardKey)) {
@@ -650,7 +647,7 @@ public final class FeedService extends AccessibilityService {
                 after(gaussianDelay(850, 200), this::choose);
                 return;
             }
-            deadline = now() + 6500;
+            deadline = now() + 9500;
             after(gaussianDelay(1350, 280), this::opened);
         });
     }
@@ -676,8 +673,10 @@ public final class FeedService extends AccessibilityService {
 
     private void opened(Frame f) {
         if (!f.detail()) {
-            if (now() < deadline) {
-                after(500, this::opened);
+            if (!f.activeFeed(plan.searchMode) && now() < deadline + 2000) {
+                after(650, this::opened);
+            } else if (now() < deadline) {
+                after(650, this::opened);
             } else {
                 recoverToFeed("未识别到笔记详情，返回双列流");
             }
@@ -703,13 +702,11 @@ public final class FeedService extends AccessibilityService {
         lastActionAt = now() + totalMs + 3000L;
 
         if (currentIsVideo) {
-            // 视频笔记：严禁上下滑动切视频，全程原地观看停留
             after(totalMs, this::read);
             return;
         }
 
         if (seconds >= 5) {
-            // 初看缓冲（1.1~1.9秒）后再开始首次翻图或下滑阅读正文
             long settleMs = gaussianDelay(1450, 260);
             long remainMs = Math.max(2500L, totalMs - settleMs);
             long step1 = (long) (remainMs * (0.30 + ThreadLocalRandom.current().nextDouble() * 0.14));
@@ -743,7 +740,6 @@ public final class FeedService extends AccessibilityService {
                         } else if (roll < 55) {
                             mid2.swipeDetailNatural(false);
                         } else if (roll < 78) {
-                            // 23% 概率模拟真人往回轻微翻看正文或上一张图
                             mid2.swipeDetailNatural(true);
                         }
                     }
@@ -773,7 +769,6 @@ public final class FeedService extends AccessibilityService {
         UiProbe.Note note = f.note(cardKey);
         if (note != null) anchor = note.anchor;
 
-        // 阅读结束到开始互动之间的自然犹豫停顿（0.6~1.4秒）
         after(gaussianDelay(920, 220), readyFrame -> {
             if (!checkDetail(readyFrame)) return;
             List<Integer> order = new ArrayList<>(Arrays.asList(0, 1, 2));
@@ -799,7 +794,6 @@ public final class FeedService extends AccessibilityService {
     }
 
     private void runShuffledActionsNext(List<Integer> order, int nextIdx) {
-        // 每次互动（赞、藏、关）之间的拟人手指移动间隔（0.85~1.85秒）
         after(gaussianDelay(1250, 280), nextFrame -> runShuffledActions(nextFrame, order, nextIdx));
     }
 
@@ -862,7 +856,6 @@ public final class FeedService extends AccessibilityService {
         boolean commentCoolDown = (now() - lastCommentAt) < 12000;
         int maxSafeComments = Math.max(30, plan.limit / 4);
         if (aiUnavailable || commentCoolDown || RunState.commented >= maxSafeComments || !Plan.hit(plan.comment)) {
-            // 不评论时也停留片刻再返回，避免刚点完赞就秒退
             after(gaussianDelay(850, 230), this::leave);
             return;
         }
@@ -905,7 +898,6 @@ public final class FeedService extends AccessibilityService {
                     } else {
                         draft = reply;
                         if (plan.autoSend) {
-                            // 模拟真人想好评论后抬手点评论框的反应时间
                             after(gaussianDelay(950, 240), this::openEditor);
                         } else {
                             preview();
@@ -913,7 +905,7 @@ public final class FeedService extends AccessibilityService {
                     }
                 });
             });
-        }, "Shiye-DeepSeek");
+        }, "Spark-DeepSeek");
         worker.start();
     }
 
@@ -963,9 +955,6 @@ public final class FeedService extends AccessibilityService {
         after(gaussianDelay(1050, 220), this::fill);
     }
 
-    /**
-     * 将评论按标点或 2~4 个字符拆分为拟人输入短语，模拟手机拼音输入法分段上屏节奏
-     */
     private List<String> buildTypingChunks(String text) {
         List<String> chunks = new ArrayList<>();
         if (text == null || text.isEmpty()) return chunks;
@@ -973,9 +962,8 @@ public final class FeedService extends AccessibilityService {
         int len = text.length();
         int pos = 0;
         while (pos < len) {
-            int step = rnd.nextInt(2, 5); // 每次上屏 2~4 个字
+            int step = rnd.nextInt(2, 5);
             int next = Math.min(len, pos + step);
-            // 若紧跟中文或英文标点，则连同标点一起上屏，更符合输入法习惯
             while (next < len && "，。！？、；：~～…,.!?".indexOf(text.charAt(next)) >= 0) {
                 next++;
             }
@@ -1022,7 +1010,6 @@ public final class FeedService extends AccessibilityService {
             return;
         }
 
-        // 输入法弹出后先停顿 0.5~0.9 秒再开始敲第一个词
         after(gaussianDelay(680, 150), startFrame -> typeChunkStep(startFrame, chunks, 0));
     }
 
@@ -1050,12 +1037,10 @@ public final class FeedService extends AccessibilityService {
         lastActionAt = now() + 15000;
 
         if (stepIdx + 1 < totalSteps) {
-            // 每段词之间停顿 550~1350ms（遇到标点后额外再停顿 350ms 模拟换气思考）
             boolean endsWithPunct = "，。！？、；：~～…,.!?".indexOf(partial.charAt(partial.length() - 1)) >= 0;
             long pauseMs = gaussianDelay(endsWithPunct ? 1050 : 760, 230);
             after(pauseMs, nextFrame -> typeChunkStep(nextFrame, chunks, stepIdx + 1));
         } else {
-            // 全部输完后，停顿 1.3~2.3 秒模拟真人通读检查一遍再点发送
             report("输入完成，核对后准备发送…");
             after(gaussianDelay(1680, 340), this::submit);
         }
@@ -1123,7 +1108,6 @@ public final class FeedService extends AccessibilityService {
             RunState.commented++;
             lastCommentAt = now();
             report("评论发布成功，稍作停留后返回");
-            // 发完评论看一眼自己发出的内容（1.1~2.0秒）再离开
             after(gaussianDelay(1450, 320), this::leave);
         } else if (now() < deadline) {
             after(550, this::submitted);
@@ -1146,7 +1130,6 @@ public final class FeedService extends AccessibilityService {
         }
         int backIdx = f.back();
         boolean left = false;
-        // 55% 概率点击左上角返回箭头，45% 概率模拟系统侧滑返回
         if (backIdx >= 0 && ThreadLocalRandom.current().nextInt(100) < 55) {
             left = f.humanTap(backIdx);
         }
@@ -1281,11 +1264,9 @@ public final class FeedService extends AccessibilityService {
             float endX = startX + (rnd.nextFloat() * 0.04f - 0.02f) * metrics.widthPixels;
             float startY, endY;
             if (scrollBackUp) {
-                // 轻微向下滑动（往回翻看上一屏正文）
                 startY = metrics.heightPixels * (0.38f + rnd.nextFloat() * 0.06f);
                 endY = metrics.heightPixels * (0.58f + rnd.nextFloat() * 0.07f);
             } else {
-                // 正常向上滑动阅读下方正文
                 startY = metrics.heightPixels * (0.63f + rnd.nextFloat() * 0.07f);
                 endY = metrics.heightPixels * (0.36f + rnd.nextFloat() * 0.09f);
             }
@@ -1365,13 +1346,13 @@ public final class FeedService extends AccessibilityService {
         paused = !paused;
         if (pauseBtn != null) {
             pauseBtn.setText(paused ? "继续" : "暂停");
-            pauseBtn.setBackground(bg(paused ? 0xFF2EA07A : 0x26FFFFFF, 10, 0x33FFFFFF, 1));
+            pauseBtn.setBackground(bg(paused ? 0xFFE85D04 : 0x26FFFFFF, 10, 0x33FFFFFF, 1));
         }
         if (subStatus != null) {
-            subStatus.setText(paused ? "PAUSED" : "STEALTH");
-            subStatus.setTextColor(paused ? 0xFFF7CA63 : 0xFF5EEAD4);
+            subStatus.setText(paused ? "PAUSED" : "SPARK");
+            subStatus.setTextColor(paused ? 0xFFFFD166 : 0xFFFF9F1C);
         }
-        report(paused ? "已暂停任务（点击继续恢复）" : "已恢复自动运行");
+        report(paused ? "星火已暂停（点击继续恢复）" : "星火已恢复运行");
     }
 
     private void attachBanner() {
@@ -1381,9 +1362,9 @@ public final class FeedService extends AccessibilityService {
         banner.setPadding(dp(13), dp(11), dp(13), dp(11));
         GradientDrawable shellBg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{0xEE0F2924, 0xF2153831});
+                new int[]{0xF014111E, 0xF426192C});
         shellBg.setCornerRadius(dp(18));
-        shellBg.setStroke(dp(1), 0x387CE6C8);
+        shellBg.setStroke(dp(1), 0x55FF9F1C);
         banner.setBackground(shellBg);
         banner.setElevation(dp(8));
 
@@ -1391,17 +1372,17 @@ public final class FeedService extends AccessibilityService {
         topBar.setGravity(Gravity.CENTER_VERTICAL);
 
         View dot = new View(this);
-        dot.setBackground(bg(0xFF34D399, 4, 0, 0));
+        dot.setBackground(bg(0xFFFF8C42, 4, 0, 0));
         LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(7), dp(7));
         dotLp.rightMargin = dp(6);
         topBar.addView(dot, dotLp);
 
-        TextView brand = label("拾页助手", 0xFFE2F5EE, 12.5f, true);
+        TextView brand = label("星火", 0xFFFFF3E0, 13f, true);
         topBar.addView(brand);
 
-        subStatus = label("STEALTH", 0xFF5EEAD4, 10f, true);
+        subStatus = label("SPARK", 0xFFFF9F1C, 10f, true);
         subStatus.setPadding(dp(6), dp(2), dp(6), dp(2));
-        subStatus.setBackground(bg(0x2234D399, 6, 0, 0));
+        subStatus.setBackground(bg(0x26FF8C42, 6, 0, 0));
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(-2, -2);
         badgeLp.leftMargin = dp(6);
         topBar.addView(subStatus, badgeLp);
@@ -1414,12 +1395,12 @@ public final class FeedService extends AccessibilityService {
         pauseLp.rightMargin = dp(6);
         topBar.addView(pauseBtn, pauseLp);
 
-        TextView stopBtn = hudButton("停止", 0xFFD9534F, Color.WHITE, v -> stopRun("已手动停止"));
+        TextView stopBtn = hudButton("停止", 0xFFD9534F, Color.WHITE, v -> stopRun("星火已手动停止"));
         topBar.addView(stopBtn);
 
         banner.addView(topBar);
 
-        caption = label("准备就绪", Color.WHITE, 13.5f, true);
+        caption = label("星火准备就绪", Color.WHITE, 13.5f, true);
         caption.setMaxLines(2);
         caption.setLineSpacing(dp(2), 1f);
         LinearLayout.LayoutParams capLp = new LinearLayout.LayoutParams(-1, -2);
@@ -1434,7 +1415,7 @@ public final class FeedService extends AccessibilityService {
 
         statsRow = new LinearLayout(this);
         statsRow.setGravity(Gravity.CENTER_VERTICAL);
-        counterText = label("进度 0/0  ·  赞 0  藏 0  关 0  评 0", 0xFFA7D7C5, 11.5f, false);
+        counterText = label("进度 0/0  ·  赞 0  藏 0  关 0  评 0", 0xFFFFD6A5, 11.5f, false);
         statsRow.addView(counterText);
         LinearLayout.LayoutParams statsLp = new LinearLayout.LayoutParams(-1, -2);
         statsLp.topMargin = dp(6);
@@ -1443,11 +1424,11 @@ public final class FeedService extends AccessibilityService {
         review = new LinearLayout(this);
         review.setOrientation(LinearLayout.VERTICAL);
         review.setPadding(dp(10), dp(9), dp(10), dp(9));
-        review.setBackground(bg(0x28000000, 12, 0x30FFFFFF, 1));
+        review.setBackground(bg(0x28000000, 12, 0x35FF9F1C, 1));
         LinearLayout.LayoutParams revLp = new LinearLayout.LayoutParams(-1, -2);
         revLp.topMargin = dp(9);
 
-        TextView aiTag = label("DeepSeek 拟写评论预览：", 0xFF7CE6C8, 11.5f, true);
+        TextView aiTag = label("星火 AI 评论预览：", 0xFFFFB703, 11.5f, true);
         review.addView(aiTag);
 
         quote = label("", Color.WHITE, 14f, false);
@@ -1459,8 +1440,8 @@ public final class FeedService extends AccessibilityService {
 
         LinearLayout actions = new LinearLayout(this);
         actions.setGravity(Gravity.END);
-        actions.addView(hudButton("跳过本条", 0x26FFFFFF, 0xFFE2F5EE, v -> decide(false)));
-        TextView submit = hudButton("确认发送", 0xFFF7CA63, 0xFF142F2B, v -> decide(true));
+        actions.addView(hudButton("跳过本条", 0x26FFFFFF, 0xFFFFF3E0, v -> decide(false)));
+        TextView submit = hudButton("确认发送", 0xFFFF9F1C, 0xFF1A1110, v -> decide(true));
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-2, -2);
         subLp.leftMargin = dp(8);
         actions.addView(submit, subLp);
@@ -1518,7 +1499,10 @@ public final class FeedService extends AccessibilityService {
 
     private android.graphics.drawable.Drawable createProgressDrawable() {
         GradientDrawable bgTrack = bg(0x28FFFFFF, 3, 0, 0);
-        GradientDrawable fgFill = bg(0xFF34D399, 3, 0, 0);
+        GradientDrawable fgFill = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0xFFFF6B35, 0xFFFFB703});
+        fgFill.setCornerRadius(dp(3));
         android.graphics.drawable.ClipDrawable clip =
                 new android.graphics.drawable.ClipDrawable(fgFill, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL);
         return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{bgTrack, clip});

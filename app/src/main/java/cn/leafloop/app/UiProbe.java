@@ -80,7 +80,7 @@ class UiProbe {
     private static final Pattern CLEAN = Pattern.compile("[^\\p{L}\\p{N}]");
     private static final Pattern TEXT = Pattern.compile("[\\p{L}]");
     private static final String TAIL = "(?:[,， ·]*+\\d++(?:\\.\\d++)?[万wWkK+]*+|[,， ]*+按钮|[,， ]*+(?:已|未)?选中){0,3}";
-    private static final String PROMPT = "(?:说点(?:什么|啥)|写(?:下|个)?评论|发表评论|留下你的评论|友善评论|发条评论|来评论|参与讨论)(?:吧)?[~～.。…！! ]*";
+    private static final String PROMPT = "(?:说点(?:什么|啥)|写(?:下|个)?评论|发表评论|留下你的评论|友善评论|发条评论|来评论|参与讨论|有话要说|喜欢就评论)(?:吧)?[~～.。…！! ]*";
     private static final String LIKE = "(?:未点赞|未赞|点赞|赞|喜欢)" + TAIL;
     private static final String LIKED = "(?:已点赞|已赞|取消点赞|取消赞|取消喜欢|已喜欢)" + TAIL;
     private static final String SAVE = "(?:未收藏|收藏|加入收藏)" + TAIL;
@@ -111,10 +111,6 @@ class UiProbe {
         return false;
     }
 
-    /**
-     * 严格检测图文详情页是否确实为【多图笔记】且未滑到最后一张。
-     * 必须同时存在轮播容器与分页指示，彻底防止单图正文出现“1/2”被误横滑进作者主页。
-     */
     CarouselInfo detectMultiImageCarousel() {
         if (!detail() || isVideoNote()) return null;
 
@@ -471,10 +467,6 @@ class UiProbe {
         return videoRail();
     }
 
-    /**
-     * 增强版视频全屏页识别：
-     * 检测右侧竖排操作栏（赞/藏/评任意命中2项，或存在视频进度条/播放器节点）。
-     */
     private boolean videoRail() {
         int rightRailHits = 0;
         boolean hasSeekOrPlayer = false;
@@ -496,26 +488,42 @@ class UiProbe {
 
     private boolean inActions(Node n, boolean video) {
         if (video) {
-            // 视频全屏页赞藏评在右侧竖排 (x > 780, y > 240)
             return n.x() > 780 && n.y() > 240 && n.y() < 950;
         }
-        // 图文笔记赞藏评在底部横排 (y > 800, x > 320)
         return n.y() > 800 && n.x() > 320;
     }
 
     boolean detail() {
         if (feed() || searchResultsFeed() || inEditor()) return false;
-        boolean video = videoRail(), prompt = false, comment = false, actions = false, header = false;
-        for (Node n : nodes) if (n.visible) {
-            if (n.matches("转发到|分享到|确认不再关注|确定取消关注|收藏到专辑|分享至|发送给|举报原因|下单|立即购买")) return false;
-            if (n.y() > 800 && n.matches(PROMPT)) prompt = true;
-            if (n.y() < 210 && n.matches(FOLLOW + "|" + FOLLOWED + "|返回" + TAIL)) header = true;
+        boolean video = videoRail();
+        boolean prompt = false, comment = false, actions = false, header = false, hasBodyText = false;
+
+        for (Node n : nodes) {
+            if (!n.visible) continue;
+            if (n.matches("转发到|分享到|确认不再关注|确定取消关注|收藏到专辑|分享至|发送给|举报原因|下单|立即购买")) {
+                return false;
+            }
+            if (n.y() > 780 && (n.matches(PROMPT) || n.id.matches(".*(?:comment_input|bottom_comment|say_something|edit_comment).*"))) {
+                prompt = true;
+            }
+            if (n.y() < 220 && (n.matches(FOLLOW + "|" + FOLLOWED + "|返回|分享" + TAIL)
+                    || n.id.matches(".*(?:back|share|follow|author).*"))) {
+                header = true;
+            }
             if (inActions(n, video)) {
                 comment |= n.matches(COMMENT);
                 actions |= n.matches(LIKE + "|" + LIKED + "|" + SAVE + "|" + SAVED);
             }
+            if (!video && n.y() > 150 && n.y() < 850 && n.x() < 880) {
+                if (n.id.matches(DETAIL_TITLE_ID) || (contentNode(n) && n.label().length() >= 12)) {
+                    hasBodyText = true;
+                }
+            }
         }
-        return (prompt && (actions || header)) || (comment && actions && (header || video)) || video;
+        return video
+                || (prompt && (actions || header || hasBodyText))
+                || (actions && (header || comment || hasBodyText))
+                || (header && hasBodyText);
     }
 
     boolean commentDrawerOpen() {
@@ -606,10 +614,8 @@ class UiProbe {
             if ((role == 0 || role == 5) && !inActions(n, video)) continue;
             if (role == 1) {
                 if (video) {
-                    // 视频页关注按钮在右侧头像下方 (x > 780, y 在 220~660 之间)
                     if (n.x() < 780 || n.y() < 220 || n.y() > 660) continue;
                 } else {
-                    // 图文页关注按钮在顶部导航栏 (y <= 210, x >= 440)
                     if (n.y() > 210 || n.x() < 440) continue;
                 }
             }

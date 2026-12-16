@@ -105,9 +105,9 @@ public final class MainActivity extends Screen {
             ImageView logo = add(top, new ImageView(this), 32, 32);
             logo.setImageResource(R.drawable.mark);
             gap(top, 9);
-            flex(top, "拾页", 23, INK, true);
-            TextView status = pad(label(linked ? "●  服务已连接" : "●  开启无障碍", 12, linked ? GREEN : 0xff845317, true), 12, 8, 12, 8);
-            press(status, linked ? SOFT : 0xfffcedcd, 22, v -> access());
+            flex(top, "星火", 23, INK, true);
+            TextView status = pad(label(linked ? "●  星火引擎已连接" : "●  开启无障碍", 12, linked ? GREEN : 0xff9a3412, true), 12, 8, 12, 8);
+            press(status, linked ? SOFT : 0xffffedd5, 22, v -> access());
             add(top, status, AUTO, AUTO);
         } else {
             flex(top, tab == 1 ? "AI 评论" : "运行记录", 23, INK, true);
@@ -142,9 +142,9 @@ public final class MainActivity extends Screen {
             if (!busy) {
                 add(bar, button("模拟运行", SOFT, GREEN, v -> simulate()), 0, 52, 0.39f);
                 gap(bar, 10);
-                add(bar, action("开始任务", "play", GREEN, this::start), 0, 52, .61f);
+                add(bar, action("启动星火", "play", GREEN, this::start), 0, 52, .61f);
             } else {
-                row(bar, action("停止任务", "stop", RED, this::stop));
+                row(bar, action("停止运行", "stop", RED, this::stop));
             }
         }
         rule(shell);
@@ -202,7 +202,7 @@ public final class MainActivity extends Screen {
 
     private void home() {
         FrameLayout hero = add(body, new FrameLayout(this), MATCH, 155);
-        hero.setBackground(round(GREEN, 23));
+        hero.setBackground(round(0xff141022, 23));
         hero.setClipToOutline(true);
         hero.addView(new Art.Landscape(this), new FrameLayout.LayoutParams(MATCH, MATCH));
         LinearLayout copy = pad(stack(), 21, 14, 8, 14);
@@ -210,22 +210,22 @@ public final class MainActivity extends Screen {
         hero.addView(copy, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         String topTag = searchMode() && !searchQuery().isEmpty()
-                ? "小红书  /  搜索「" + searchQuery() + "」"
-                : "小红书  /  推荐页";
-        add(copy, label(topTag, 13, 0xffddf3e5, true), AUTO, AUTO);
+                ? "星火引擎  /  搜索「" + searchQuery() + "」"
+                : "星火引擎  /  推荐双列流";
+        add(copy, label(topTag, 13, 0xffffe5b4, true), AUTO, AUTO);
         gap(copy, 6);
         LinearLayout number = row(copy, line());
         number.setGravity(Gravity.BOTTOM);
         number.setBaselineAligned(false);
         add(number, label(String.valueOf(count()), 45, WHITE, true), AUTO, AUTO);
         gap(number, 6);
-        add(number, pad(label("篇（上限 1000）", 15, 0xffddf3e5, true), 0, 0, 0, 6), AUTO, AUTO);
+        add(number, pad(label("篇（上限 1000）", 15, 0xffffe5b4, true), 0, 0, 0, 6), AUTO, AUTO);
         gap(copy, 8);
         String filterBadge = filterEnabled() && !industryKeywords().isEmpty() ? "  ·  行业定向过滤中" : "";
         add(copy, label("每篇停留   " + min() + (min() == max() ? "" : "–" + max()) + " 秒" + filterBadge, 14, WHITE), AUTO, AUTO);
 
-        TextView edit = pad(label("调整计划", 12, WHITE, true), 11, 7, 11, 7);
-        press(edit, 0x4406302a, 14, v -> editPlan());
+        TextView edit = pad(label("调整计划", 12, 0xffffe5b4, true), 11, 7, 11, 7);
+        press(edit, 0x552a1622, 14, v -> editPlan());
         FrameLayout.LayoutParams ep = new FrameLayout.LayoutParams(AUTO, AUTO, Gravity.END | Gravity.TOP);
         ep.setMargins(0, dp(13), dp(13), 0);
         hero.addView(edit, ep);
@@ -261,7 +261,7 @@ public final class MainActivity extends Screen {
 
         LinearLayout kwRow = line();
         kwRow.setMinimumHeight(dp(40));
-        add(kwRow, icon("ai", 0xff5865af), 19, 19);
+        add(kwRow, icon("ai", 0xffd97706), 19, 19);
         gap(kwRow, 9);
         flex(kwRow, "行业关键词识别", 14, INK, true);
         String kwLabel = !filterEnabled()
@@ -296,10 +296,10 @@ public final class MainActivity extends Screen {
         gap(box, 5);
         hint(box, random() ? "每篇独立抽取点赞、收藏、关注与 DeepSeek 评论，设为 0% 即关闭。" : "当前仅浏览，不会点赞、收藏、关注或评论。");
         gap(box, 10);
-        probability(box, "like", "like", "点赞", 0xffc86252);
-        probability(box, "save", "save", "收藏", 0xffd18d28);
+        probability(box, "like", "like", "点赞", 0xffe63946);
+        probability(box, "save", "save", "收藏", 0xfff59e0b);
         probability(box, "follow", "person", "关注", GREEN);
-        probability(box, "comment", "chat", "评论", 0xff5865af);
+        probability(box, "comment", "chat", "评论", 0xff7c3aed);
         gap(box, 8);
         rule(box);
         gap(box, 6);
@@ -321,8 +321,8 @@ public final class MainActivity extends Screen {
         if (RunState.status.isEmpty()) {
             hint(pad(row(body, stack()), 4, 0, 4, 0),
                     searchMode()
-                            ? "搜索模式下，点击开始后会自动进入小红书搜索关键词并在结果页双列浏览。"
-                            : "支持异常弹窗自动关闭与卡死自动返回。打开小红书进入「发现 → 推荐」后点击开始即可。");
+                            ? "搜索模式下，启动星火后会自动进入小红书搜索关键词并在结果页双列浏览。"
+                            : "支持异常弹窗自动关闭与卡死自动返回。打开小红书进入「发现 → 推荐」后点击启动即可。");
         } else {
             LinearLayout log = pad(line(), 13, 12, 13, 12);
             press(log, SOFT, 15, v -> go(2));
@@ -423,7 +423,7 @@ public final class MainActivity extends Screen {
         slider.setProgress(rate(key));
         slider.setEnabled(random() && !busy);
         slider.setContentDescription(name + "概率");
-        slider.setThumbTintList(ColorStateList.valueOf(random() ? GREEN : 0xffa9bbb3));
+        slider.setThumbTintList(ColorStateList.valueOf(random() ? GREEN : 0xffcbbba8));
         slider.setProgressTintList(ColorStateList.valueOf(GREEN));
         TextView percent = add(r, label(rate(key) + "%", 14, random() ? GREEN : MUTED, true), 47, AUTO);
         percent.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
@@ -502,31 +502,44 @@ public final class MainActivity extends Screen {
             if (f) follows++;
             if (c) replies++;
             if (i <= 6) {
-                preview.append("\n").append(String.format(Locale.CHINA, "%02d   %3d 秒    ", i, duration))
+                preview.append("
+").append(String.format(Locale.CHINA, "%02d   %3d 秒    ", i, duration))
                         .append(l ? "赞 " : "").append(sv ? "藏 " : "").append(f ? "关 " : "")
                         .append(c ? "AI评" : (!l && !sv && !f ? "仅浏览" : ""));
             }
         }
-        String msg = "模式：" + p.modeSummary() + "\n"
-                + "本次模拟 " + p.limit + " 篇，预计总耗时约 " + seconds / 60 + " 分 " + seconds % 60 + " 秒。\n"
-                + "预计点赞 " + likes + " 次、收藏 " + saves + " 次、关注 " + follows + " 次、评论 " + replies + " 次。\n" + preview
-                + (p.limit > 6 ? "\n… 仅显示前 6 篇预览" : "")
-                + "\n\n仅在本机随机抽样，不打开小红书，也不消耗 AI 额度。";
-        new AlertDialog.Builder(this).setTitle("模拟运行").setMessage(msg)
+        String msg = "模式：" + p.modeSummary() + "
+"
+                + "本次模拟 " + p.limit + " 篇，预计总耗时约 " + seconds / 60 + " 分 " + seconds % 60 + " 秒。
+"
+                + "预计点赞 " + likes + " 次、收藏 " + saves + " 次、关注 " + follows + " 次、评论 " + replies + " 次。
+" + preview
+                + (p.limit > 6 ? "
+… 仅显示前 6 篇预览" : "")
+                + "
+
+仅在本机随机抽样，不打开小红书，也不消耗 AI 额度。";
+        new AlertDialog.Builder(this).setTitle("星火 · 模拟运行").setMessage(msg)
                 .setNegativeButton("关闭", null).setPositiveButton("再模拟一次", (d, i) -> simulate()).show();
     }
 
     private void help() {
-        new AlertDialog.Builder(this).setTitle("拾页  1.2  ·  使用说明")
-                .setMessage("1   支持「发现推荐页」与「关键词搜索」双模式浏览，可在主页「浏览入口与行业定向」中自由配置。\n\n"
-                        + "2   开启「行业关键词识别」并填入关键词后，仅标题或卡片包含目标行业词的笔记才会点进阅读互动，其余自动滑动跳过。\n\n"
-                        + "3   回到拾页，点击右上角开启无障碍服务（拾页 · 推荐浏览），支持单次最高 1000 篇连续拟人浏览与 DeepSeek 智能评论。\n\n"
+        new AlertDialog.Builder(this).setTitle("星火  1.5  ·  使用说明")
+                .setMessage("1   支持「发现推荐页」与「关键词搜索」双模式浏览，可在主页「浏览入口与行业定向」中自由配置。
+
+"
+                        + "2   开启「行业关键词识别」并填入关键词后，仅标题或卡片包含目标行业词的笔记才会点进阅读互动，其余自动滑动跳过。
+
+"
+                        + "3   回到星火，点击右上角开启无障碍服务（星火 · 智能引擎），支持单次最高 1000 篇连续拟人浏览与 DeepSeek 智能评论。
+
+"
                         + "4   运行期间遇到弹窗会自动关闭，遇到卡死或加载异常会自动返回当前双列流继续运行，无需人工盯守。")
                 .setNegativeButton("关闭", null).setPositiveButton("无障碍设置", (d, i) -> access()).show();
     }
 
     private void access() {
-        ask("无障碍服务", "在系统设置中选择「拾页 · 推荐浏览」并开启。服务仅在你点击开始任务后自动浏览小红书，通过屏幕悬浮窗可随时暂停或停止。", "前往设置", () -> {
+        ask("无障碍服务", "在系统设置中选择「星火 · 智能引擎」并开启。服务仅在你点击启动星火后自动浏览小红书，通过屏幕悬浮窗可随时暂停或停止。", "前往设置", () -> {
             try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
             catch (Exception e) { say("请手动打开系统设置中的无障碍服务"); }
         });
@@ -551,14 +564,22 @@ public final class MainActivity extends Screen {
             }
         }
         final Plan p = plan(key);
-        String msg = "模式：" + p.modeSummary() + "\n"
-                + "共 " + p.limit + " 篇，每篇随机停留 " + p.minSeconds + "–" + p.maxSeconds + " 秒。\n" + p.summary() + "\n\n"
-                + (p.hasIndustryFilter() ? "行业过滤词：" + p.rawKeywords + "（仅匹配命中笔记进入）。\n\n" : "")
-                + (p.comment > 0 ? "评论模式：" + (p.autoSend ? "DeepSeek 生成后自动发送（全自动无人值守）" : "悬浮窗逐条确认后发送") + "。\n\n" : "")
+        String msg = "模式：" + p.modeSummary() + "
+"
+                + "共 " + p.limit + " 篇，每篇随机停留 " + p.minSeconds + "–" + p.maxSeconds + " 秒。
+" + p.summary() + "
+
+"
+                + (p.hasIndustryFilter() ? "行业过滤词：" + p.rawKeywords + "（仅匹配命中笔记进入）。
+
+" : "")
+                + (p.comment > 0 ? "评论模式：" + (p.autoSend ? "DeepSeek 生成后自动发送（全自动无人值守）" : "悬浮窗逐条确认后发送") + "。
+
+" : "")
                 + (p.searchMode
-                ? "点击开始后将自动进入小红书搜索「" + p.searchQuery + "」并在结果页双列浏览。"
+                ? "点击启动后将自动进入小红书搜索「" + p.searchQuery + "」并在结果页双列浏览。"
                 : "请在 30 秒内切到小红书推荐双列页。全程支持异常自动返回恢复。");
-        ask("确认开始养号任务", msg, "打开小红书并开始", () -> {
+        ask("确认启动星火任务", msg, "打开小红书并启动", () -> {
             FeedService service = FeedService.instance;
             if (service == null) { access(); return; }
             if (RunState.running) return;
@@ -735,13 +756,13 @@ public final class MainActivity extends Screen {
                 testResult.setText(answer);
                 if (tab == 1) scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
             });
-        }, "Shiye-preview");
+        }, "Spark-preview");
         request.start();
     }
 
     private void records() {
         LinearLayout panel = card(body);
-        LinearLayout title = section(panel, busy ? "正在运行" : "最近一次任务");
+        LinearLayout title = section(panel, busy ? "星火正在运行" : "最近一次任务");
         int n = RunState.disk(this).getInt("limit", 0);
         if (n > 0) add(title, label("计划 " + n + " 篇", 13, MUTED), AUTO, AUTO);
         gap(panel, 20);
@@ -761,7 +782,7 @@ public final class MainActivity extends Screen {
         hint(panel, "计数依据页面实时状态反馈，支持断线恢复与异常自动返回。");
         if (busy) {
             gap(body, 12);
-            row(body, action("停止任务", "stop", RED, this::stop));
+            row(body, action("停止运行", "stop", RED, this::stop));
         }
         gap(body, 15);
         LinearLayout lines = card(body);
@@ -770,9 +791,10 @@ public final class MainActivity extends Screen {
         String history = RunState.disk(this).getString("history", "");
         if (history.isEmpty()) {
             gap(lines, 7);
-            hint(lines, "还没有执行过任务。开始后，这里会显示实时操作记录与结束原因。");
+            hint(lines, "还没有执行过任务。启动后，这里会显示实时操作记录与结束原因。");
         } else {
-            for (String entry : history.split("\n")) {
+            for (String entry : history.split("
+")) {
                 if (entry.length() < 10) continue;
                 LinearLayout r = pad(line(), 0, 10, 0, 10);
                 r.setGravity(Gravity.TOP);

@@ -4,11 +4,12 @@ import android.content.Context;
 import android.graphics.*;
 import android.view.View;
 
-/** Small vector drawings. No images, fonts or icon packs are fetched at runtime. */
+/** Small vector drawings for 星火 (Spark). No images, fonts or icon packs are fetched at runtime. */
 final class Art {
-    static final int INK = 0xff142f2b, GREEN = 0xff116653, SOFT = 0xffe2f1e9,
-        PALE = 0xfff5f7f3, MUTED = 0xff59716a, LINE = 0xffe5ebe5, WHITE = Color.WHITE,
-        GOLD = 0xfff7ca63, RED = 0xffac462f;
+    // 星火主题配色体系（保持原字段名兼容 MainActivity）
+    static final int INK = 0xff1a1423, GREEN = 0xffe85d04, SOFT = 0xfffff1e0,
+        PALE = 0xfffaf7f2, MUTED = 0xff6b5e7a, LINE = 0xffefe7dd, WHITE = Color.WHITE,
+        GOLD = 0xffffb703, RED = 0xffd62828;
 
     static final class Icon extends View {
         final String kind;
@@ -78,32 +79,40 @@ final class Art {
         }
     }
 
+    /** 星火主题顶部卡片：暗夜星穹、炽热星火主星芒、流光星轨与飞升余烬 */
     static final class Landscape extends View {
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Path shape = new Path();
         Landscape(Context c) { super(c); setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO); }
-        void drawHill(Canvas c, int color, float... xy) {
-            shape.reset(); shape.moveTo(0, xy[0]);
-            for (int i = 1; i < xy.length; i += 4) shape.quadTo(xy[i], xy[i + 1], xy[i + 2], xy[i + 3]);
-            shape.lineTo(360, 168); shape.lineTo(0, 168); shape.close();
-            p.setColor(color); c.drawPath(shape, p);
-        }
-        void pine(Canvas c, float x, float y, float h, int color) {
+
+        private void drawSparkStar(Canvas c, float cx, float cy, float r, int color) {
+            shape.reset();
+            float inner = r * 0.24f;
+            shape.moveTo(cx, cy - r);
+            shape.quadTo(cx + inner * 0.5f, cy - inner * 0.5f, cx + r, cy);
+            shape.quadTo(cx + inner * 0.5f, cy + inner * 0.5f, cx, cy + r);
+            shape.quadTo(cx - inner * 0.5f, cy + inner * 0.5f, cx - r, cy);
+            shape.quadTo(cx - inner * 0.5f, cy - inner * 0.5f, cx, cy - r);
+            shape.close();
+            p.setStyle(Paint.Style.FILL);
             p.setColor(color);
-            c.drawRect(x - h * .023f, y - h * .72f, x + h * .023f, y, p);
-            shape.reset(); shape.moveTo(x, y - h);
-            for (int k = 0; k < 3; k++) {
-                float b = y - h * (.54f - .2f * k);
-                shape.lineTo(x + h * (.115f + .046f * k), b);
-                shape.lineTo(x + h * (.044f + .018f * k), b - h * .034f);
-            }
-            for (int k = 2; k >= 0; k--) {
-                float b = y - h * (.54f - .2f * k);
-                shape.lineTo(x - h * (.115f + .046f * k), b);
-                shape.lineTo(x - h * (.044f + .018f * k), b - h * .034f);
-            }
-            shape.close(); c.drawPath(shape, p);
+            c.drawPath(shape, p);
         }
+
+        private void drawWave(Canvas c, int color, float... xy) {
+            shape.reset();
+            shape.moveTo(0, xy[0]);
+            for (int i = 1; i < xy.length; i += 4) {
+                shape.quadTo(xy[i], xy[i + 1], xy[i + 2], xy[i + 3]);
+            }
+            shape.lineTo(360, 168);
+            shape.lineTo(0, 168);
+            shape.close();
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(color);
+            c.drawPath(shape, p);
+        }
+
         @Override protected void onDraw(Canvas c) {
             c.save();
             float r = 23 * getResources().getDisplayMetrics().density;
@@ -111,36 +120,74 @@ final class Art {
             shape.addRoundRect(new RectF(0, 0, getWidth(), getHeight()), r, r, Path.Direction.CW);
             c.clipPath(shape);
             c.scale(getWidth() / 360f, getHeight() / 168f);
-            p.setShader(new LinearGradient(60, 50, 360, 96,
-                new int[]{0xff10594e, 0xff207d6f, 0xff69ac91}, null, Shader.TileMode.CLAMP));
-            c.drawRect(0, 0, 360, 168, p); p.setShader(null);
-            p.setColor(0xffffd476); c.drawCircle(267, 69, 22, p);
-            p.setColor(0x60fff6cc);
-            c.drawRoundRect(286, 54, 332, 57, 2, 2, p); c.drawRoundRect(306, 48, 351, 50, 2, 2, p);
-            c.drawRoundRect(198, 66, 258, 69, 2, 2, p);
-            drawHill(c, 0xff76b391, 140, 100, 144, 185, 98, 229, 65, 253, 79, 282, 103, 322, 68, 338, 54, 360, 63);
-            drawHill(c, 0xff388975, 148, 90, 140, 206, 102, 231, 95, 269, 107, 300, 87, 338, 79, 352, 73, 360, 75);
-            drawHill(c, 0xff236e60, 148, 124, 125, 181, 92, 207, 84, 232, 108, 265, 126, 302, 110, 343, 92, 360, 99);
-            drawHill(c, 0xff95c9ac, 166, 115, 151, 191, 123, 210, 115, 241, 115, 313, 117, 341, 112, 356, 110, 360, 110);
-            p.setColor(0xffffdf91);
-            for (int i = 0; i < 6; i++) {
-                float dx = (i % 2 == 0 ? 0 : 6);
-                c.drawRoundRect(261 - i * 2 + dx, 117 + i * 4, 278 + dx + i, 118 + i * 4, 1, 1, p);
+
+            // 1. 暗夜星穹渐变背景
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new LinearGradient(20, 10, 355, 160,
+                new int[]{0xff141022, 0xff26162c, 0xff4a2127}, null, Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, 360, 168, p);
+            p.setShader(null);
+
+            // 2. 右侧主星火径向光晕
+            p.setShader(new RadialGradient(284, 66, 78,
+                new int[]{0x75ff9f1c, 0x2eff5400, 0x00ff5400},
+                new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
+            c.drawCircle(284, 66, 78, p);
+            p.setShader(null);
+
+            // 3. 星火轨道弧线
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.2f);
+            p.setColor(0x38ffbe0b);
+            c.drawArc(new RectF(185, -18, 385, 148), 115, 140, false, p);
+            p.setColor(0x22ff8c42);
+            c.drawArc(new RectF(158, -36, 405, 166), 120, 130, false, p);
+
+            // 4. 划破夜空的流星尾迹
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeWidth(2.2f);
+            p.setShader(new LinearGradient(210, 36, 266, 56,
+                new int[]{0x00ffb703, 0xd9ffd166}, null, Shader.TileMode.CLAMP));
+            c.drawLine(210, 36, 266, 56, p);
+            p.setShader(null);
+
+            // 5. 暗夜远山剪影（呼应星火燎原大地轮廓）
+            drawWave(c, 0xff2c1726, 136, 110, 128, 195, 116, 248, 102, 305, 118, 360, 104);
+            drawWave(c, 0xff1e1120, 148, 125, 138, 215, 128, 275, 134, 325, 118, 360, 122);
+
+            // 6. 核心主星火（金色外芒 + 炽白内芯）
+            drawSparkStar(c, 284, 66, 24, 0xffff9f1c);
+            drawSparkStar(c, 284, 66, 12, 0xfffff8e7);
+
+            // 7. 伴星与飞升余烬火星
+            drawSparkStar(c, 242, 42, 8.5f, 0xffffd166);
+            drawSparkStar(c, 324, 38, 7.0f, 0xffffb703);
+            drawSparkStar(c, 316, 98, 9.5f, 0xffff8c42);
+            drawSparkStar(c, 250, 96, 6.0f, 0xffffd166);
+
+            p.setStyle(Paint.Style.FILL);
+            float[][] embers = {
+                {230, 82, 2.2f, 0xffffb703},
+                {268, 30, 1.8f, 0xfffff3b0},
+                {336, 68, 2.4f, 0xffff8c42},
+                {296, 112, 2.0f, 0xffffd166},
+                {218, 60, 1.6f, 0xffff9f1c},
+                {274, 92, 1.7f, 0xfffff3b0},
+                {342, 88, 1.5f, 0xffffb703}
+            };
+            for (float[] e : embers) {
+                p.setColor((int) e[3]);
+                c.drawCircle(e[0], e[1], e[2], p);
             }
-            drawHill(c, 0xff11584e, 132, 120, 97, 209, 119, 257, 129, 231, 135, 215, 150, 299, 154, 352, 155, 360, 153);
-            for (int k = 0; k < 10; k++) pine(c, 148 + k * 7, 129 - k % 3 * 3, 22 + k % 4 * 4, 0xff155c4f);
-            drawHill(c, 0xff0b493f, 123, 109, 113, 173, 140, 242, 177, 302, 138, 325, 124, 335, 128, 355, 126, 360, 118);
-            for (int k = 0; k < 9; k++) pine(c, 301 + k * 8, 144 - k * 2, 23 + k % 3 * 6 + k * 3, 0xff0b493f);
-            pine(c, 338, 139, 70, 0xff0b493f);
-            p.setShader(new LinearGradient(0, 0, 225, 0, new int[]{0xff10594e, 0xf210594e, 0x0010594e},
-                new float[]{0, .50f, 1}, Shader.TileMode.CLAMP));
-            c.drawRect(0, 0, 228, 168, p); p.setShader(null);
-            p.setColor(0xffe3f0d7); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1.6f); p.setStrokeCap(Paint.Cap.ROUND);
-            for (int k = 0; k < 3; k++) {
-                float x = 201 + k * 17, y = k == 1 ? 34 : 44 - k * 3, a = k == 0 ? 6f : 4;
-                shape.reset(); shape.moveTo(x - a, y - 2); shape.quadTo(x - 1, y - 2, x, y + 2); shape.quadTo(x + 1, y - 2, x + a, y - 2); c.drawPath(shape, p);
-            }
-            p.setStyle(Paint.Style.FILL); c.restore();
+
+            // 8. 左侧文字保护渐变遮罩（保证 MainActivity 左侧标题清晰可读）
+            p.setShader(new LinearGradient(0, 0, 228, 0,
+                new int[]{0xff141022, 0xf2141022, 0x00141022},
+                new float[]{0, .52f, 1}, Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, 228, 168, p);
+            p.setShader(null);
+
+            c.restore();
         }
     }
 }
