@@ -3,6 +3,9 @@ package cn.leafloop.app;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.app.KeyguardManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.content.Intent;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
@@ -19,16 +22,12 @@ import android.widget.TextView;
 import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 
-/**
- * Anti-detection human-emulation engine (v1.5):
- * - Strict multi-image carousel verification before left-swiping (prevents sliding into author profile on single-image notes)
- * - Two-tier wave rest rhythm tailored for 300-500 daily note sessions
- * - Physical dispatchGesture taps with Gaussian eccentric jitter & press duration
- * - Nonlinear ease-out swipe trajectories & shuffled action order
- */
 public final class FeedService extends AccessibilityService {
     public static volatile FeedService instance;
     private static final String PKG = "com.xingin.xhs";
+    private static final String CHANNEL_ID = "leafloop_keepalive";
+    private static final int NOTIF_ID = 10086;
+
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Set<String> seen = new HashSet<>();
     private final Set<String> drafts = new HashSet<>();
@@ -37,7 +36,7 @@ public final class FeedService extends AccessibilityService {
     private int notesSinceMicroRest, nextMicroRestThreshold;
     private int notesSinceWaveRest, nextWaveRestThreshold;
     private long deadline, missingSince, lastActionAt, lastCommentAt;
-    private boolean waiting, reviewing, paused, aiUnavailable, inCommentFlow;
+    private boolean waiting, reviewing, paused, aiUnavailable, inCommentFlow, currentIsVideo;
     private String cardKey, anchor, draft;
     private Thread worker;
 
@@ -68,29 +67,57 @@ public final class FeedService extends AccessibilityService {
         super.onDestroy();
     }
 
+    private void startKeepAlive() {
+        try {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm != null && Build.VERSION.SDK_INT >= 26) {
+                NotificationChannel ch = new NotificationChannel(
+                        CHANNEL_ID, "拾页助手运行保活", NotificationManager.IMPORTANCE_LOW);
+                ch.setShowBadge(false);
+                nm.createNotificationChannel(ch);
+            }
+            Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(this, CHANNEL_ID)
+                    : new Notification.Builder(this);
+            Notification notif = b.setContentTitle("拾页助手正在运行")
+                    .setContentText("正在执行拟人浏览任务，请保持后台运行")
+                    .setSmallIcon(android.R.drawable.ic_media_play)
+                    .setOngoing(true)
+                    .build();
+            startForeground(NOTIF_ID, notif);
+        } catch (Exception ignored) {}
+    }
+
+    private void stopKeepAlive() {
+        try {
+            stopForeground(true);
+        } catch (Exception ignored) {}
+    }
+
     public void begin() {
         if (plan != null || !RunState.running || RunState.plan == null) return;
         token++;
         plan = RunState.plan;
         seen.clear();
         drafts.clear();
-        reviewing = paused = aiUnavailable = inCommentFlow = false;
+        reviewing = paused = aiUnavailable = inCommentFlow = currentIsVideo = false;
         scrolls = skippedCount = recoveryCycle = outsideCount = 0;
         notesSinceMicroRest = notesSinceWaveRest = 0;
-        nextMicroRestThreshold = ThreadLocalRandom.current().nextInt(6, 11);
-        nextWaveRestThreshold = ThreadLocalRandom.current().nextInt(26, 39);
+        nextMicroRestThreshold = ThreadLocalRandom.current().nextInt(7, 13);
+        nextWaveRestThreshold = ThreadLocalRandom.current().nextInt(30, 45);
         missingSince = lastCommentAt = 0;
         lastActionAt = now();
         waiting = true;
         deadline = now() + 30000;
+        startKeepAlive();
         try {
             attachBanner();
             report(plan.searchMode ? "等待进入小红书执行搜索：" + plan.searchQuery : "等待切入小红书推荐页");
             updateHudStats();
-            main.postDelayed(watch, 900);
+            main.postDelayed(watch, 1000);
             after(gaussianDelay(850, 220), this::awaitFeed);
         } catch (RuntimeException e) {
-            stopRun("无法显示悬浮窗，请检查无障碍权限");
+            stopRun("无法显示悬浮窗，请检查悬浮窗权限");
         }
     }
 
@@ -100,7 +127,8 @@ public final class FeedService extends AccessibilityService {
         main.removeCallbacksAndMessages(null);
         if (worker != null) worker.interrupt();
         worker = null;
-        reviewing = paused = inCommentFlow = false;
+        reviewing = paused = inCommentFlow = currentIsVideo = false;
+        stopKeepAlive();
         if (banner != null) {
             try { wm.removeViewImmediate(banner); } catch (RuntimeException ignored) {}
         }
@@ -147,11 +175,12 @@ public final class FeedService extends AccessibilityService {
             stopRun("任务已结束");
             return false;
         }
-        if (getSystemService(KeyguardManager.class).isKeyguardLocked()) {
-            stopRun("设备已锁屏，任务已安全停止");
-            return false;
-        }
         return true;
+    }
+
+    private boolean isLocked() {
+        KeyguardManager km = getSystemService(KeyguardManager.class);
+        return km != null && km.isKeyguardLocked();
     }
 
     private static boolean target(AccessibilityNodeInfo n) {
@@ -255,6 +284,12 @@ public final class FeedService extends AccessibilityService {
         @Override public void run() {
             try {
                 if (!available()) return;
+                if (isLocked()) {
+                    lastActionAt = now();
+                    if (caption != null) caption.setText("设备已锁屏，解锁后自动继续…");
+                    main.postDelayed(this, 1500);
+                    return;
+                }
                 if (!paused && !reviewing) {
                     AccessibilityNodeInfo root = getXhsRoot();
                     try {
@@ -278,7 +313,8 @@ public final class FeedService extends AccessibilityService {
                         } else {
                             outsideCount = 0;
                             missingSince = 0;
-                            if (!waiting && now() - lastActionAt > 20000) {
+                            // 放宽停滞超时到 35 秒，避免长视频停留或 AI 慢响应误判
+                            if (!waiting && worker == null && now() - lastActionAt > 35000) {
                                 recoverToFeed("检测到界面停滞，自动执行返回自愈");
                             }
                         }
@@ -301,8 +337,9 @@ public final class FeedService extends AccessibilityService {
             if (token != expected) return;
             try {
                 if (!available()) return;
-                if (paused) {
-                    after(500, step);
+                if (paused || isLocked()) {
+                    lastActionAt = now();
+                    after(800, step);
                     return;
                 }
                 if (waiting && now() >= deadline) {
@@ -326,7 +363,7 @@ public final class FeedService extends AccessibilityService {
                 try (Frame frame = new Frame()) {
                     frame.capture(root);
                     if (frame.hardBlocked()) {
-                        if (recoveryCycle < 2) {
+                        if (recoveryCycle < 3) {
                             recoverToFeed("检测到验证/登录弹窗，尝试返回绕过");
                         } else {
                             if (!paused) {
@@ -360,6 +397,7 @@ public final class FeedService extends AccessibilityService {
 
     private void recoverToFeed(String reason) {
         inCommentFlow = false;
+        currentIsVideo = false;
         draft = null;
         recoveryCycle++;
         report(reason + " · 第" + recoveryCycle + "次自愈");
@@ -500,8 +538,8 @@ public final class FeedService extends AccessibilityService {
         if (notesSinceWaveRest >= nextWaveRestThreshold) {
             notesSinceWaveRest = 0;
             notesSinceMicroRest = 0;
-            nextWaveRestThreshold = ThreadLocalRandom.current().nextInt(26, 39);
-            long waveRestMs = gaussianDelay(48000, 11000);
+            nextWaveRestThreshold = ThreadLocalRandom.current().nextInt(30, 45);
+            long waveRestMs = gaussianDelay(45000, 10000);
             lastActionAt = now() + waveRestMs;
             report(String.format(Locale.CHINA, "波次深度歇息 %.0f 秒（防长时高频风控）…", waveRestMs / 1000f));
             after(waveRestMs, this::choose);
@@ -510,8 +548,8 @@ public final class FeedService extends AccessibilityService {
 
         if (notesSinceMicroRest >= nextMicroRestThreshold) {
             notesSinceMicroRest = 0;
-            nextMicroRestThreshold = ThreadLocalRandom.current().nextInt(6, 11);
-            long restMs = gaussianDelay(9200, 2200);
+            nextMicroRestThreshold = ThreadLocalRandom.current().nextInt(7, 13);
+            long restMs = gaussianDelay(8500, 2000);
             lastActionAt = now() + restMs;
             report(String.format(Locale.CHINA, "拟人歇息 %.1f 秒…", restMs / 1000f));
             after(restMs, this::choose);
@@ -586,6 +624,7 @@ public final class FeedService extends AccessibilityService {
         cardKey = matchedCard.key;
         seen.add(cardKey);
         anchor = draft = null;
+        currentIsVideo = false;
         if (!f.humanTap(matchedCard.target)) {
             report("卡片点击未生效，跳过该篇");
             after(gaussianDelay(750, 180), this::choose);
@@ -633,14 +672,24 @@ public final class FeedService extends AccessibilityService {
         RunState.viewed++;
         int seconds = sampleHumanDwellSeconds();
 
-        UiProbe.CarouselInfo initialCarousel = f.detectMultiImageCarousel();
-        String mediaTag = initialCarousel != null
-                ? "多图(" + initialCarousel.totalPages + "张)"
-                : (f.isVideoNote() ? "视频" : "单图/正文");
+        // 核心修复：识别是否为视频页；如果是视频页，严禁执行任何上下滑动手势（防止误切到下一个视频）
+        currentIsVideo = f.isVideoNote();
+        UiProbe.CarouselInfo initialCarousel = currentIsVideo ? null : f.detectMultiImageCarousel();
+        String mediaTag = currentIsVideo
+                ? "视频"
+                : (initialCarousel != null ? "多图(" + initialCarousel.totalPages + "张)" : "单图/正文");
 
         report("阅读第 " + RunState.viewed + "/" + plan.limit + " 篇[" + mediaTag + "] · " + seconds + "秒");
 
         long totalMs = seconds * 1000L;
+        lastActionAt = now() + totalMs;
+
+        if (currentIsVideo) {
+            // 视频笔记：全程原地播放停留，不上下滑动，停留结束后直接执行赞/藏/关/评
+            after(totalMs, this::read);
+            return;
+        }
+
         if (seconds >= 5) {
             long step1 = (long) (totalMs * (0.28 + ThreadLocalRandom.current().nextDouble() * 0.14));
             long step2 = (long) (totalMs * (0.28 + ThreadLocalRandom.current().nextDouble() * 0.14));
@@ -655,15 +704,18 @@ public final class FeedService extends AccessibilityService {
                     after(400, this::read);
                     return;
                 }
-                UiProbe.CarouselInfo c1 = mid1.detectMultiImageCarousel();
-                if (maxSwipes >= 1 && c1 != null && c1.canSwipeNext()) {
-                    mid1.swipeCarouselLeft(c1);
-                } else {
-                    mid1.swipeDetailNatural();
+                // 二次确认非视频页再执行滑动
+                if (!mid1.isVideoNote()) {
+                    UiProbe.CarouselInfo c1 = mid1.detectMultiImageCarousel();
+                    if (maxSwipes >= 1 && c1 != null && c1.canSwipeNext()) {
+                        mid1.swipeCarouselLeft(c1);
+                    } else {
+                        mid1.swipeDetailNatural();
+                    }
                 }
 
                 after(step2, mid2 -> {
-                    if (mid2.detail() && mid2.sameNote(anchor)) {
+                    if (mid2.detail() && mid2.sameNote(anchor) && !mid2.isVideoNote()) {
                         UiProbe.CarouselInfo c2 = mid2.detectMultiImageCarousel();
                         if (maxSwipes >= 2 && c2 != null && c2.canSwipeNext() && ThreadLocalRandom.current().nextInt(100) < 70) {
                             mid2.swipeCarouselLeft(c2);
@@ -778,8 +830,9 @@ public final class FeedService extends AccessibilityService {
 
     private void stepComment(Frame f) {
         if (!checkDetail(f)) return;
-        boolean commentCoolDown = (now() - lastCommentAt) < 28000;
-        int maxSafeComments = Math.max(12, plan.limit / 15);
+        // 放宽冷却限制（12秒）与单次评论安全上限，确保高概率配置能真实触发
+        boolean commentCoolDown = (now() - lastCommentAt) < 12000;
+        int maxSafeComments = Math.max(30, plan.limit / 4);
         if (aiUnavailable || commentCoolDown || RunState.commented >= maxSafeComments || !Plan.hit(plan.comment)) {
             leave(f);
             return;
@@ -796,6 +849,7 @@ public final class FeedService extends AccessibilityService {
     private void generate(String note) {
         final int expected = token;
         final Plan p = plan;
+        lastActionAt = now() + 25000;
         report("DeepSeek 正在阅读并拟写评论…");
         worker = new Thread(() -> {
             String result = "";
@@ -1018,6 +1072,7 @@ public final class FeedService extends AccessibilityService {
 
     private void leave(Frame f) {
         inCommentFlow = false;
+        currentIsVideo = false;
         draft = null;
         if (f.activeFeed(plan.searchMode)) {
             after(gaussianDelay(800, 210), this::choose);
@@ -1153,6 +1208,7 @@ public final class FeedService extends AccessibilityService {
         }
 
         void swipeDetailNatural() {
+            if (currentIsVideo || isVideoNote()) return;
             ThreadLocalRandom rnd = ThreadLocalRandom.current();
             float startX = metrics.widthPixels * (0.50f + rnd.nextFloat() * 0.14f);
             float endX = startX - metrics.widthPixels * (0.01f + rnd.nextFloat() * 0.03f);
@@ -1167,7 +1223,7 @@ public final class FeedService extends AccessibilityService {
         }
 
         void swipeCarouselLeft(CarouselInfo carousel) {
-            if (carousel == null || !carousel.canSwipeNext()) return;
+            if (currentIsVideo || isVideoNote() || carousel == null || !carousel.canSwipeNext()) return;
             ThreadLocalRandom rnd = ThreadLocalRandom.current();
             float boxL = metrics.widthPixels * (carousel.l / 1000f);
             float boxR = metrics.widthPixels * (carousel.r / 1000f);
