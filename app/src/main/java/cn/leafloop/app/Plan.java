@@ -4,6 +4,8 @@ import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 
 public final class Plan {
+    public static final int MAX_LIMIT = 1000;
+
     public final int limit;
     public final int minSeconds;
     public final int maxSeconds;
@@ -11,37 +13,37 @@ public final class Plan {
     public final int save;
     public final int follow;
     public final int comment;
-    public final String style;
-    public final String baseUrl;
-    public final String apiKey;
-    public final String model;
     public final boolean autoSend;
     public final boolean searchMode;
     public final String searchQuery;
     public final String rawKeywords;
     public final List<String> industryKeywords;
+    public final String baseUrl;
+    public final String apiKey;
+    public final String model;
+    public final String style;
 
     public Plan(int limit, int minSeconds, int maxSeconds,
                 int like, int save, int follow, int comment,
-                String style, String baseUrl, String apiKey, String model,
                 boolean autoSend, boolean searchMode, String searchQuery,
-                String industryRaw) {
-        this.limit = Math.max(1, Math.min(1000, limit));
+                String industryRaw, String baseUrl, String apiKey,
+                String model, String style) {
+        this.limit = Math.max(1, Math.min(MAX_LIMIT, limit));
         this.minSeconds = Math.max(2, Math.min(120, Math.min(minSeconds, maxSeconds)));
         this.maxSeconds = Math.max(this.minSeconds, Math.min(120, Math.max(minSeconds, maxSeconds)));
         this.like = clampPct(like);
         this.save = clampPct(save);
         this.follow = clampPct(follow);
         this.comment = clampPct(comment);
-        this.style = style == null ? "" : style.trim();
-        this.baseUrl = baseUrl == null ? "" : baseUrl.trim();
-        this.apiKey = apiKey == null ? "" : apiKey.trim();
-        this.model = model == null ? "" : model.trim();
         this.autoSend = autoSend;
         this.searchQuery = searchQuery == null ? "" : searchQuery.trim();
         this.searchMode = searchMode && !this.searchQuery.isEmpty();
         this.rawKeywords = industryRaw == null ? "" : industryRaw.trim();
         this.industryKeywords = parseKeywords(this.rawKeywords);
+        this.baseUrl = baseUrl == null ? "" : baseUrl.trim();
+        this.apiKey = apiKey == null ? "" : apiKey.trim();
+        this.model = model == null ? "" : model.trim();
+        this.style = style == null ? "" : style.trim();
     }
 
     private static int clampPct(int v) {
