@@ -10,6 +10,8 @@ import android.text.*;
 import android.view.*;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
 import static cn.leafloop.app.Art.*;
@@ -32,32 +34,51 @@ public final class MainActivity extends Screen {
 
     private final Runnable pulse = new Runnable() {
         @Override public void run() {
-            boolean changed = linked != (FeedService.instance != null) || busy != RunState.running || revision != RunState.revision;
-            if (changed && tab != 1) render(true);
+            try {
+                boolean changed = linked != (FeedService.instance != null) || busy != RunState.running || revision != RunState.revision;
+                if (changed && tab != 1) render(true);
+            } catch (Throwable ignored) {}
             main.postDelayed(this, 700);
         }
     };
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        config = getSharedPreferences("setup", MODE_PRIVATE);
-        RunState.restore(this);
-        draftUrl = url();
-        draftModel = model();
-        draftStyle = style();
-        tab = state == null ? 0 : state.getInt("tab", 0);
-        shell = stack();
-        shell.setBackgroundColor(PALE);
-        if (Build.VERSION.SDK_INT >= 30) {
-            getWindow().setDecorFitsSystemWindows(false);
-            shell.setOnApplyWindowInsetsListener((v, w) -> {
-                Insets bars = w.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-                return WindowInsets.CONSUMED;
-            });
+        try {
+            config = getSharedPreferences("setup", MODE_PRIVATE);
+            RunState.restore(this);
+            draftUrl = url();
+            draftModel = model();
+            draftStyle = style();
+            tab = state == null ? 0 : state.getInt("tab", 0);
+            shell = stack();
+            shell.setBackgroundColor(PALE);
+            if (Build.VERSION.SDK_INT >= 30) {
+                getWindow().setDecorFitsSystemWindows(false);
+                shell.setOnApplyWindowInsetsListener((v, w) -> {
+                    Insets bars = w.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                    v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                    return WindowInsets.CONSUMED;
+                });
+            }
+            setContentView(shell);
+            render(false);
+        } catch (Throwable t) {
+            showCrashFallback(t);
         }
-        setContentView(shell);
-        render(false);
+    }
+
+    private void showCrashFallback(Throwable t) {
+        StringWriter sw = new StringWriter();
+        t.printStackTrace(new PrintWriter(sw));
+        ScrollView sv = new ScrollView(this);
+        TextView tv = new TextView(this);
+        tv.setPadding(40, 80, 40, 40);
+        tv.setTextColor(Color.BLACK);
+        tv.setTextSize(13f);
+        tv.setText("星火启动异常（请截图反馈）：\n\n" + sw.toString());
+        sv.addView(tv);
+        setContentView(sv);
     }
 
     @Override protected void onSaveInstanceState(Bundle s) { s.putInt("tab", tab); super.onSaveInstanceState(s); }
@@ -86,7 +107,10 @@ public final class MainActivity extends Screen {
 
     private void go(int page) {
         if (tab == 1) remember();
-        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(shell.getWindowToken(), 0);
+        InputMethodManager imm = getSystemService(InputMethodManager.class);
+        if (imm != null && shell != null) {
+            imm.hideSoftInputFromWindow(shell.getWindowToken(), 0);
+        }
         tab = page;
         render(false);
     }
@@ -103,7 +127,9 @@ public final class MainActivity extends Screen {
         top.setMinimumHeight(dp(64));
         if (tab == 0) {
             ImageView logo = add(top, new ImageView(this), 32, 32);
-            logo.setImageResource(R.drawable.mark);
+            try {
+                logo.setImageResource(R.drawable.mark);
+            } catch (Throwable ignored) {}
             gap(top, 9);
             flex(top, "星火", 23, INK, true);
             TextView status = pad(label(linked ? "●  星火引擎已连接" : "●  开启无障碍", 12, linked ? GREEN : 0xff9a3412, true), 12, 8, 12, 8);
@@ -232,7 +258,6 @@ public final class MainActivity extends Screen {
         hero.setOnClickListener(v -> editPlan());
         hero.setContentDescription("调整浏览篇数和停留时间");
 
-        // 浏览模式与行业关键词过滤卡片
         gap(body, 14);
         LinearLayout scopeCard = card(body);
         LinearLayout scopeTitle = section(scopeCard, "浏览入口与行业定向");

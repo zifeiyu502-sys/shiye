@@ -6,7 +6,6 @@ import android.view.View;
 
 /** Small vector drawings for 星火 (Spark). No images, fonts or icon packs are fetched at runtime. */
 final class Art {
-    // 星火主题配色体系（保持原字段名兼容 MainActivity）
     static final int INK = 0xff1a1423, GREEN = 0xffe85d04, SOFT = 0xfffff1e0,
         PALE = 0xfffaf7f2, MUTED = 0xff6b5e7a, LINE = 0xffefe7dd, WHITE = Color.WHITE,
         GOLD = 0xffffb703, RED = 0xffd62828;
@@ -79,7 +78,6 @@ final class Art {
         }
     }
 
-    /** 星火主题顶部卡片：暗夜星穹、炽热星火主星芒、流光星轨与飞升余烬 */
     static final class Landscape extends View {
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Path shape = new Path();
@@ -114,6 +112,7 @@ final class Art {
         }
 
         @Override protected void onDraw(Canvas c) {
+            if (getWidth() <= 0 || getHeight() <= 0) return;
             c.save();
             float r = 23 * getResources().getDisplayMetrics().density;
             shape.reset();
@@ -121,21 +120,18 @@ final class Art {
             c.clipPath(shape);
             c.scale(getWidth() / 360f, getHeight() / 168f);
 
-            // 1. 暗夜星穹渐变背景
             p.setStyle(Paint.Style.FILL);
             p.setShader(new LinearGradient(20, 10, 355, 160,
                 new int[]{0xff141022, 0xff26162c, 0xff4a2127}, null, Shader.TileMode.CLAMP));
             c.drawRect(0, 0, 360, 168, p);
             p.setShader(null);
 
-            // 2. 右侧主星火径向光晕
             p.setShader(new RadialGradient(284, 66, 78,
                 new int[]{0x75ff9f1c, 0x2eff5400, 0x00ff5400},
                 new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
             c.drawCircle(284, 66, 78, p);
             p.setShader(null);
 
-            // 3. 星火轨道弧线
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(1.2f);
             p.setColor(0x38ffbe0b);
@@ -143,7 +139,6 @@ final class Art {
             p.setColor(0x22ff8c42);
             c.drawArc(new RectF(158, -36, 405, 166), 120, 130, false, p);
 
-            // 4. 划破夜空的流星尾迹
             p.setStrokeCap(Paint.Cap.ROUND);
             p.setStrokeWidth(2.2f);
             p.setShader(new LinearGradient(210, 36, 266, 56,
@@ -151,15 +146,12 @@ final class Art {
             c.drawLine(210, 36, 266, 56, p);
             p.setShader(null);
 
-            // 5. 暗夜远山剪影（呼应星火燎原大地轮廓）
             drawWave(c, 0xff2c1726, 136, 110, 128, 195, 116, 248, 102, 305, 118, 360, 104);
             drawWave(c, 0xff1e1120, 148, 125, 138, 215, 128, 275, 134, 325, 118, 360, 122);
 
-            // 6. 核心主星火（金色外芒 + 炽白内芯）
             drawSparkStar(c, 284, 66, 24, 0xffff9f1c);
             drawSparkStar(c, 284, 66, 12, 0xfffff8e7);
 
-            // 7. 伴星与飞升余烬火星
             drawSparkStar(c, 242, 42, 8.5f, 0xffffd166);
             drawSparkStar(c, 324, 38, 7.0f, 0xffffb703);
             drawSparkStar(c, 316, 98, 9.5f, 0xffff8c42);
@@ -180,7 +172,6 @@ final class Art {
                 c.drawCircle(e[0], e[1], e[2], p);
             }
 
-            // 8. 左侧文字保护渐变遮罩（保证 MainActivity 左侧标题清晰可读）
             p.setShader(new LinearGradient(0, 0, 228, 0,
                 new int[]{0xff141022, 0xf2141022, 0x00141022},
                 new float[]{0, .52f, 1}, Shader.TileMode.CLAMP));

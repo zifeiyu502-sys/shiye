@@ -3,75 +3,69 @@ package cn.leafloop.app;
 import android.content.Context;
 import android.content.SharedPreferences;
 import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
+import java.util.*;
 
-/** Same-process state. Only counters and short action descriptions leave memory. */
 final class RunState {
     static volatile boolean running;
     static volatile Plan plan;
-    static volatile int viewed, liked, saved, followed, commented;
+    static volatile int viewed, liked, saved, followed, commented, revision;
     static volatile String status = "";
-    static volatile int revision;
-    private static boolean restored;
 
     static SharedPreferences disk(Context c) {
-        return c.getSharedPreferences("activity", 0);
+        return c.getApplicationContext().getSharedPreferences("run", Context.MODE_PRIVATE);
     }
 
-    static synchronized void restore(Context c) {
-        if (restored) return;
-        restored = true;
+    static void restore(Context c) {
         SharedPreferences p = disk(c);
-        viewed = p.getInt("view", 0);
-        liked = p.getInt("like", 0);
-        saved = p.getInt("save", 0);
-        followed = p.getInt("follow", 0);
-        commented = p.getInt("comment", 0);
+        viewed = p.getInt("viewed", 0);
+        liked = p.getInt("liked", 0);
+        saved = p.getInt("saved", 0);
+        followed = p.getInt("followed", 0);
+        commented = p.getInt("commented", 0);
         status = p.getString("status", "");
-        if (p.getBoolean("busy", false)) finish(c, "上次任务被系统中断，已停止");
-    }
-
-    static synchronized void start(Context c, Plan p) {
-        if (running) return;
-        restored = true;
-        plan = p;
-        viewed = liked = saved = followed = commented = 0;
-        running = true;
-        disk(c).edit().putInt("limit", p.limit).putString("history", "").apply();
-        log(c, "开始浏览 " + p.limit + " 篇 · " + p.summary());
-    }
-
-    static synchronized void log(Context c, String message) {
-        status = message.replace('\n', ' ');
-        SharedPreferences p = disk(c);
-        String stamp = new SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(new Date());
-        String history = stamp + " " + status + "\n" + p.getString("history", "");
-        int end = 0;
-        for (int n = 0; n < 200; n++) {
-            end = history.indexOf('\n', end);
-            if (end < 0) break;
-            end++;
+        if (!running && p.getBoolean("running", false)) {
+            status = "上次任务在后台被系统回收，进度已保留";
+            p.edit().putBoolean("running", false).putString("status", status).apply();
         }
-        if (end > 0) history = history.substring(0, end);
-        p.edit().putString("history", history).putString("status", status)
-                .putInt("view", viewed).putInt("like", liked).putInt("save", saved)
-                .putInt("follow", followed).putInt("comment", commented)
-                .putBoolean("busy", running).apply();
         revision++;
     }
 
-    static synchronized void finish(Context c, String message) {
-        running = false;
-        plan = null;
-        log(c, message);
+    static void start(Context c, Plan next) {
+        plan = next;
+        running = true;
+        viewed = liked = saved = followed = commented = 0;
+        status = "星火正在启动";
+        revision++;
+        disk(c).edit().clear().putBoolean("running", true).putInt("limit", next.limit)
+            .putString("status", status).apply();
     }
 
-    static synchronized void clear(Context c) {
+    static void log(Context c, String line) {
+        status = line;
+        revision++;
+        SharedPreferences p = disk(c);
+        String stamp = new SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(new Date());
+        String prior = p.getString("history", "");
+        String next = stamp + " " + line + (prior.isEmpty() ? "" : "\n" + prior);
+        String[] lines = next.split("\n");
+        if (lines.length > 200) next = String.join("\n", Arrays.copyOf(lines, 200));
+        p.edit().putBoolean("running", running).putInt("viewed", viewed).putInt("liked", liked)
+            .putInt("saved", saved).putInt("followed", followed).putInt("commented", commented)
+            .putString("status", status).putString("history", next).apply();
+    }
+
+    static void finish(Context c, String reason) {
+        if (!running && plan == null) return;
+        running = false;
+        plan = null;
+        log(c, reason);
+    }
+
+    static void clear(Context c) {
         if (running) return;
-        disk(c).edit().clear().apply();
         viewed = liked = saved = followed = commented = 0;
         status = "";
         revision++;
+        disk(c).edit().clear().apply();
     }
 }

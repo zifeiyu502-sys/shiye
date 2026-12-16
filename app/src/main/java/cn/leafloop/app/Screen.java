@@ -1,99 +1,166 @@
 package cn.leafloop.app;
 
-import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.*;
 import android.content.res.ColorStateList;
 import android.graphics.*;
 import android.graphics.drawable.*;
-import android.text.InputType;
+import android.os.Build;
+import android.text.*;
 import android.util.TypedValue;
 import android.view.*;
 import android.widget.*;
 import static cn.leafloop.app.Art.*;
 
+/** Small layout helpers that keep MainActivity declarative without XML or UI libraries. */
 abstract class Screen extends Activity {
-    static final int MATCH = -1, AUTO = -2;
-    int dp(int v) { return Math.round(v*getResources().getDisplayMetrics().density); }
-    int dim(int v) { return v<0 ? v : dp(v); }
-    <T extends View> T pad(T v, int l,int t,int r,int b) {
-        v.setPadding(dp(l),dp(t),dp(r),dp(b));return v;
-    }
-    <T extends View> T add(LinearLayout parent,T view,int w,int h,float weight) {
-        parent.addView(view,new LinearLayout.LayoutParams(dim(w),dim(h),weight));return view;
-    }
-    <T extends View> T add(LinearLayout parent,T view,int w,int h) {return add(parent,view,w,h,0);}
-    <T extends View> T row(LinearLayout parent,T view) {return add(parent,view,MATCH,AUTO);}
-    void gap(LinearLayout parent,int d) {
-        boolean vert = parent.getOrientation()==LinearLayout.VERTICAL;
-        add(parent,new Space(this),vert?1:d,vert?d:1);
-    }
+    static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT, AUTO = ViewGroup.LayoutParams.WRAP_CONTENT;
+
+    int dp(int units) { return Math.round(units * getResources().getDisplayMetrics().density); }
+
     LinearLayout stack() {
-        LinearLayout v = new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
     }
+
     LinearLayout line() {
-        LinearLayout v=new LinearLayout(this);v.setGravity(Gravity.CENTER_VERTICAL);return v;
+        LinearLayout l = new LinearLayout(this);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        return l;
     }
-    GradientDrawable round(int color,int r) {
-        GradientDrawable g = new GradientDrawable();g.setColor(color);g.setCornerRadius(dp(r));return g;
+
+    <T extends View> T add(LinearLayout parent, T view, int w, int h) {
+        return add(parent, view, w, h, 0);
     }
-    void press(View v,int color,int r, View.OnClickListener listener) {
-        v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x28229374),round(color,r),round(WHITE,r)));
-        v.setFocusable(true);v.setOnClickListener(listener);
+
+    <T extends View> T add(LinearLayout parent, T view, int w, int h, float weight) {
+        parent.addView(view, new LinearLayout.LayoutParams(
+            w > 0 ? dp(w) : w, h > 0 ? dp(h) : h, weight));
+        return view;
     }
-    TextView label(String txt,float sp,int color,boolean bold) {
-        TextView v=new TextView(this);
-        v.setText(txt);v.setTextSize(TypedValue.COMPLEX_UNIT_SP,sp);v.setTextColor(color);
-        if(bold) v.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        v.setIncludeFontPadding(false);v.setGravity(Gravity.CENTER_VERTICAL);
+
+    <T extends View> T row(LinearLayout parent, T view) { return add(parent, view, MATCH, AUTO); }
+
+    <T extends View> T pad(T v, int l, int t, int r, int b) {
+        v.setPadding(dp(l), dp(t), dp(r), dp(b));
         return v;
     }
-    TextView label(String txt,float sp,int color) {return label(txt,sp,color,false);}
-    TextView flex(LinearLayout l, String txt,float size,int color, boolean bold) {
-        return add(l,label(txt,size,color,bold),0,AUTO,1);
+
+    void gap(LinearLayout parent, int size) {
+        boolean horizontal = parent.getOrientation() == LinearLayout.HORIZONTAL;
+        add(parent, new View(this), horizontal ? size : 1, horizontal ? 1 : size);
     }
-    TextView hint(LinearLayout l, String msg) {
-        TextView v = row(l,label(msg,13,MUTED)); v.setLineSpacing(dp(3),1);return v;
+
+    void rule(LinearLayout parent) {
+        View line = add(parent, new View(this), MATCH, 1);
+        line.setBackgroundColor(LINE);
     }
-    TextView button(String text,int bg,int fg,View.OnClickListener listener) {
-        TextView v=label(text,15,fg,true);
-        v.setGravity(Gravity.CENTER);v.setMinHeight(dp(48));press(v,bg,16,listener); return v;
+
+    TextView label(String value, int size, int color) { return label(value, size, color, false); }
+
+    TextView label(String value, int size, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(value);
+        t.setTextColor(color);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
+        t.setIncludeFontPadding(false);
+        if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        return t;
     }
+
+    TextView flex(LinearLayout row, String value, int size, int color, boolean bold) {
+        return add(row, label(value, size, color, bold), 0, AUTO, 1);
+    }
+
+    TextView hint(LinearLayout parent, String text) {
+        TextView t = row(parent, label(text, 12, MUTED));
+        t.setLineSpacing(dp(4), 1);
+        return t;
+    }
+
+    LinearLayout section(LinearLayout parent, String title) {
+        LinearLayout header = row(parent, line());
+        flex(header, title, 16, INK, true);
+        return header;
+    }
+
+    GradientDrawable round(int color, int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radius));
+        return d;
+    }
+
+    void press(View v, int fill, int radius, View.OnClickListener tap) {
+        v.setBackground(new RippleDrawable(
+            ColorStateList.valueOf(0x22e85d04), round(fill, radius), round(Color.BLACK, radius)));
+        v.setClickable(true);
+        v.setFocusable(true);
+        v.setOnClickListener(tap);
+    }
+
+    Art.Icon icon(String kind, int color) { return new Art.Icon(this, kind, color); }
+
     LinearLayout card(LinearLayout parent) {
-        LinearLayout v=pad(stack(),17,16,17,16);v.setBackground(round(WHITE,21));return row(parent,v);
+        LinearLayout box = pad(row(parent, stack()), 17, 16, 17, 16);
+        GradientDrawable shape = round(WHITE, 21);
+        shape.setStroke(dp(1), LINE);
+        box.setBackground(shape);
+        box.setElevation(dp(1));
+        return box;
     }
-    LinearLayout section(LinearLayout p,String title) {
-        LinearLayout box = row(p,line()); flex(box,title,17,INK,true);return box;
+
+    TextView button(String text, int fill, int color, View.OnClickListener tap) {
+        TextView b = label(text, 15, color, true);
+        b.setGravity(Gravity.CENTER);
+        b.setMinimumHeight(dp(50));
+        press(b, fill, 17, tap);
+        return b;
     }
-    void rule(LinearLayout p) {
-        View v = new View(this); v.setBackgroundColor(LINE);
-        p.addView(v,new LinearLayout.LayoutParams(MATCH,Math.max(1,dp(1)/2)));
+
+    LinearLayout action(String text, String glyph, int fill, Runnable tap) {
+        LinearLayout box = line();
+        box.setGravity(Gravity.CENTER);
+        box.setMinimumHeight(dp(50));
+        box.setContentDescription(text);
+        press(box, fill, 17, v -> tap.run());
+        add(box, icon(glyph, WHITE), 19, 19);
+        gap(box, 8);
+        add(box, label(text, 15, WHITE, true), AUTO, AUTO);
+        return box;
     }
-    Art.Icon icon(String name,int color) {return new Art.Icon(this,name,color);}
-    EditText field(LinearLayout box,String placeholder,String value,boolean secret,boolean multi) {
-        EditText e = new EditText(this); e.setHint(placeholder); e.setText(value);
-        e.setTextSize(15); e.setTextColor(INK);e.setHintTextColor(0xff788983);
-        e.setInputType(InputType.TYPE_CLASS_TEXT | (secret ? InputType.TYPE_TEXT_VARIATION_PASSWORD :
-            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) | (multi ? InputType.TYPE_TEXT_FLAG_MULTI_LINE : 0));
-        if (!multi) e.setSingleLine(true);
-        e.setMinHeight(dp(multi?90:48));e.setGravity(multi ? Gravity.TOP : Gravity.CENTER_VERTICAL);
-        e.setBackground(round(PALE,12));pad(e,12,10,12,10);
-        e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        e.setSaveEnabled(false);e.setContentDescription(placeholder);
-        return row(box,e);
+
+    EditText field(LinearLayout parent, String hintText, String value, boolean secret, boolean multi) {
+        EditText e = pad(row(parent, new EditText(this)), 14, 12, 14, 12);
+        e.setHint(hintText);
+        e.setText(value);
+        e.setHintTextColor(0xff9a8f82);
+        e.setTextColor(INK);
+        e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        e.setMinimumHeight(dp(47));
+        if (Build.VERSION.SDK_INT >= 26) {
+            e.setAutofillHints((String) null);
+            e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        }
+        e.setPrivateImeOptions("nm");
+        GradientDrawable box = round(PALE, 13);
+        box.setStroke(dp(1), LINE);
+        e.setBackground(box);
+        if (secret) e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        else if (!multi) e.setSingleLine();
+        return e;
     }
-    void say(String text) { Toast.makeText(this,text,Toast.LENGTH_LONG).show(); }
-    AlertDialog ask(String title, String message, String yes, Runnable accept) {
-        return new AlertDialog.Builder(this).setTitle(title).setMessage(message).setNegativeButton("取消",null)
-                .setPositiveButton(yes,(d,i)->accept.run()).show();
+
+    void say(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
+
+    void tell(String title, String message) {
+        new AlertDialog.Builder(this).setTitle(title).setMessage(message)
+            .setPositiveButton("知道了", null).show();
     }
-    void tell(String title,String msg) {
-        new AlertDialog.Builder(this).setTitle(title).setMessage(msg).setPositiveButton("知道了",null).show();
-    }
-    LinearLayout action(String txt, String glyph, int color, Runnable r) {
-        LinearLayout b= line();b.setGravity(Gravity.CENTER);b.setMinimumHeight(dp(52));
-        press(b,color,17,v->r.run());
-        add(b,icon(glyph,WHITE),18,18);gap(b,8);
-        add(b,label(txt,16,WHITE,true),AUTO,AUTO);
-        b.setContentDescription(txt);return b;
+
+    void ask(String title, String message, String ok, Runnable go) {
+        new AlertDialog.Builder(this).setTitle(title).setMessage(message)
+            .setNegativeButton("取消", null)
+            .setPositiveButton(ok, (d, i) -> go.run()).show();
     }
 }
