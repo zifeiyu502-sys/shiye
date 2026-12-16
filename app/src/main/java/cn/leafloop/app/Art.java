@@ -6,8 +6,8 @@ import android.view.View;
 
 /** Small vector drawings. No images, fonts or icon packs are fetched at runtime. */
 final class Art {
-    static final int INK = 0xff142f2b, GREEN = 0xff116653, SOFT = 0xffe2f1e9,
-        PALE = 0xfff5f7f3, MUTED = 0xff59716a, LINE = 0xffe5ebe5, WHITE = Color.WHITE,
+    static final int INK = 0xff2e241f, GREEN = 0xff9b3b1e, SOFT = 0xffffe7d7,
+        PALE = 0xfffff7ef, MUTED = 0xff6e5148, LINE = 0xfff0ded2, WHITE = Color.WHITE,
         GOLD = 0xfff7ca63, RED = 0xffac462f;
 
     static final class Icon extends View {
@@ -82,65 +82,46 @@ final class Art {
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Path shape = new Path();
         Landscape(Context c) { super(c); setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO); }
-        void drawHill(Canvas c, int color, float... xy) {
-            shape.reset(); shape.moveTo(0, xy[0]);
-            for (int i = 1; i < xy.length; i += 4) shape.quadTo(xy[i], xy[i + 1], xy[i + 2], xy[i + 3]);
-            shape.lineTo(360, 168); shape.lineTo(0, 168); shape.close();
-            p.setColor(color); c.drawPath(shape, p);
-        }
-        void pine(Canvas c, float x, float y, float h, int color) {
-            p.setColor(color);
-            c.drawRect(x - h * .023f, y - h * .72f, x + h * .023f, y, p);
-            shape.reset(); shape.moveTo(x, y - h);
-            for (int k = 0; k < 3; k++) {
-                float b = y - h * (.54f - .2f * k);
-                shape.lineTo(x + h * (.115f + .046f * k), b);
-                shape.lineTo(x + h * (.044f + .018f * k), b - h * .034f);
-            }
-            for (int k = 2; k >= 0; k--) {
-                float b = y - h * (.54f - .2f * k);
-                shape.lineTo(x - h * (.115f + .046f * k), b);
-                shape.lineTo(x - h * (.044f + .018f * k), b - h * .034f);
-            }
-            shape.close(); c.drawPath(shape, p);
-        }
         @Override protected void onDraw(Canvas c) {
             c.save();
-            float r = 23 * getResources().getDisplayMetrics().density;
+            final float r = 23 * getResources().getDisplayMetrics().density;
             shape.reset();
             shape.addRoundRect(new RectF(0, 0, getWidth(), getHeight()), r, r, Path.Direction.CW);
             c.clipPath(shape);
             c.scale(getWidth() / 360f, getHeight() / 168f);
-            p.setShader(new LinearGradient(60, 50, 360, 96,
-                new int[]{0xff10594e, 0xff207d6f, 0xff69ac91}, null, Shader.TileMode.CLAMP));
-            c.drawRect(0, 0, 360, 168, p); p.setShader(null);
-            p.setColor(0xffffd476); c.drawCircle(267, 69, 22, p);
-            p.setColor(0x60fff6cc);
-            c.drawRoundRect(286, 54, 332, 57, 2, 2, p); c.drawRoundRect(306, 48, 351, 50, 2, 2, p);
-            c.drawRoundRect(198, 66, 258, 69, 2, 2, p);
-            drawHill(c, 0xff76b391, 140, 100, 144, 185, 98, 229, 65, 253, 79, 282, 103, 322, 68, 338, 54, 360, 63);
-            drawHill(c, 0xff388975, 148, 90, 140, 206, 102, 231, 95, 269, 107, 300, 87, 338, 79, 352, 73, 360, 75);
-            drawHill(c, 0xff236e60, 148, 124, 125, 181, 92, 207, 84, 232, 108, 265, 126, 302, 110, 343, 92, 360, 99);
-            drawHill(c, 0xff95c9ac, 166, 115, 151, 191, 123, 210, 115, 241, 115, 313, 117, 341, 112, 356, 110, 360, 110);
-            p.setColor(0xffffdf91);
-            for (int i = 0; i < 6; i++) {
-                float dx = (i % 2 == 0 ? 0 : 6);
-                c.drawRoundRect(261 - i * 2 + dx, 117 + i * 4, 278 + dx + i, 118 + i * 4, 1, 1, p);
+            p.setShader(new LinearGradient(30, 4, 364, 164,
+                    new int[]{0xff171420, 0xff2e1b29, 0xff722d20}, null, Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, 360, 168, p);
+            p.setShader(new RadialGradient(304, 123, 100,
+                    new int[]{0xbaff681f, 0x35ff8d3d, 0x00ff8d3d}, null, Shader.TileMode.CLAMP));
+            c.drawRect(190, 0, 360, 168, p);
+            p.setShader(null);
+            for (int k = 0; k < 34; k++) {
+                float x = 195 + (k * 43) % 165, y = 11 + (k * 29) % 147;
+                p.setColor(k % 4 == 0 ? 0xd9ffd79b : 0x58ff9f62);
+                c.drawCircle(x, y, k % 4 == 0 ? 1.65f : .9f, p);
             }
-            drawHill(c, 0xff11584e, 132, 120, 97, 209, 119, 257, 129, 231, 135, 215, 150, 299, 154, 352, 155, 360, 153);
-            for (int k = 0; k < 10; k++) pine(c, 148 + k * 7, 129 - k % 3 * 3, 22 + k % 4 * 4, 0xff155c4f);
-            drawHill(c, 0xff0b493f, 123, 109, 113, 173, 140, 242, 177, 302, 138, 325, 124, 335, 128, 355, 126, 360, 118);
-            for (int k = 0; k < 9; k++) pine(c, 301 + k * 8, 144 - k * 2, 23 + k % 3 * 6 + k * 3, 0xff0b493f);
-            pine(c, 338, 139, 70, 0xff0b493f);
-            p.setShader(new LinearGradient(0, 0, 225, 0, new int[]{0xff10594e, 0xf210594e, 0x0010594e},
-                new float[]{0, .50f, 1}, Shader.TileMode.CLAMP));
-            c.drawRect(0, 0, 228, 168, p); p.setShader(null);
-            p.setColor(0xffe3f0d7); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1.6f); p.setStrokeCap(Paint.Cap.ROUND);
-            for (int k = 0; k < 3; k++) {
-                float x = 201 + k * 17, y = k == 1 ? 34 : 44 - k * 3, a = k == 0 ? 6f : 4;
-                shape.reset(); shape.moveTo(x - a, y - 2); shape.quadTo(x - 1, y - 2, x, y + 2); shape.quadTo(x + 1, y - 2, x + a, y - 2); c.drawPath(shape, p);
-            }
-            p.setStyle(Paint.Style.FILL); c.restore();
+            c.save();
+            c.translate(282, 108);
+            c.rotate(-18);
+            p.setColor(0xffffa45f); spark(c, 30);
+            p.setColor(0xffffe1ad); spark(c, 19);
+            p.setColor(0xfffff7d2); spark(c, 10);
+            c.restore();
+            p.setColor(0xffffbd70);
+            c.save(); c.translate(326, 71); spark(c, 9); c.restore();
+            c.save(); c.translate(249, 147); spark(c, 6); c.restore();
+            c.restore();
+        }
+
+        private void spark(Canvas c, float r) {
+            shape.reset();
+            shape.moveTo(0, -r); shape.quadTo(r * .11f, -r * .12f, r, 0);
+            shape.quadTo(r * .12f, r * .11f, 0, r);
+            shape.quadTo(-r * .11f, r * .12f, -r, 0);
+            shape.quadTo(-r * .12f, -r * .11f, 0, -r);
+            shape.close();
+            c.drawPath(shape, p);
         }
     }
 }

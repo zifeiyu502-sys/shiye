@@ -1,7 +1,6 @@
 package cn.leafloop.app;
 
 import android.accessibilityservice.AccessibilityService;
-import android.accessibilityservice.GestureDescription;
 import android.app.KeyguardManager;
 import android.content.Intent;
 import android.graphics.*;
@@ -26,10 +25,10 @@ public final class FeedService extends AccessibilityService {
     private final Set<String> seen = new HashSet<>();
     private final Set<String> drafts = new HashSet<>();
     private Plan plan;
-    private int token, scrolls, skippedCount;
-    private int notesSinceMicroRest, nextMicroRestThreshold;
-    private int notesSinceWaveRest, nextWaveRestThreshold;
-    private long deadline, lastActionAt, lastCommentAt;
+    private int token, scrolls, skippedCount, returnAttempts;
+    private boolean returnFromOwnedEditor, refreshedWithoutProgress;
+    private int notesSinceBreak;
+    private long deadline, lastActionAt, lastCommentAt, restingUntil;
     private boolean waiting, reviewing, paused, aiUnavailable, inCommentFlow, currentIsVideo;
     private String cardKey, anchor, draft;
     private Thread worker;
@@ -69,9 +68,10 @@ public final class FeedService extends AccessibilityService {
         drafts.clear();
         reviewing = paused = aiUnavailable = inCommentFlow = currentIsVideo = false;
         scrolls = skippedCount = 0;
-        notesSinceMicroRest = notesSinceWaveRest = 0;
-        nextMicroRestThreshold = ThreadLocalRandom.current().nextInt(6, 12);
-        nextWaveRestThreshold = ThreadLocalRandom.current().nextInt(28, 42);
+        notesSinceBreak = 0;
+        returnAttempts = 0;
+        refreshedWithoutProgress = false;
+        restingUntil = 0;
         lastCommentAt = 0;
         lastActionAt = now();
         waiting = true;
@@ -130,7 +130,7 @@ public final class FeedService extends AccessibilityService {
         progressBar.setProgress(Math.min(RunState.viewed, plan.limit));
         String extra = plan.hasIndustryFilter() ? "  ·  筛过 " + skippedCount : "";
         counterText.setText(String.format(Locale.CHINA,
-                "进度 %d/%d  ·  赞 %d  藏 %d  关 %d  评 %d%s",
+                "进度 %d/%d  ·  赞 %d  藏 %d  关 %d  评请求 %d%s",
                 RunState.viewed, plan.limit, RunState.liked, RunState.saved, RunState.followed, RunState.commentRequests, extra));
     }
 
@@ -194,7 +194,7 @@ public final class FeedService extends AccessibilityService {
                     return;
                 }
                 if (!waiting && !paused && !reviewing && worker == null && !inCommentFlow
-                        && now() - lastActionAt > Math.max(40000L, plan.maxSeconds * 1000L + 15000L)) {
+                        && now() - Math.max(lastActionAt, restingUntil) > Math.max(40000L, plan.maxSeconds * 1000L + 15000L)) {
                     stopRun("页面长时间无响应，任务已停止");
                     return;
                 }
@@ -264,7 +264,7 @@ public final class FeedService extends AccessibilityService {
                 waiting = false;
                 report(plan.searchMode
                         ? "已进入「" + plan.searchQuery + "」搜索结果，开始浏览"
-                        : "已识别推荐流，开始拟人浏览");
+                        : "已识别推荐流，开始浏览");
                 after(gaussianDelay(1200, 320), this::choose);
             } else {
                 choose(f);
@@ -280,7 +280,7 @@ public final class FeedService extends AccessibilityService {
             }
             if (f.onHomeScreen()) {
                 int entryIdx = f.searchEntry();
-                if (entryIdx >= 0 && f.humanTap(entryIdx)) {
+                if (entryIdx >= 0 && f.pressNode(entryIdx)) {
                     report("正在打开小红书搜索框…");
                     deadline = now() + 8000;
                     after(gaussianDelay(1150, 240), this::awaitFeed);
@@ -289,14 +289,14 @@ public final class FeedService extends AccessibilityService {
             }
         } else {
             int homeTab = f.homeNavTab();
-            if (!f.onHomeScreen() && homeTab >= 0 && f.humanTap(homeTab)) {
+            if (!f.onHomeScreen() && homeTab >= 0 && f.pressNode(homeTab)) {
                 report("已切回小红书首页");
                 after(gaussianDelay(1050, 220), this::awaitFeed);
                 return;
             }
             if (f.onHomeScreen()) {
                 int recTab = f.recommendTab();
-                if (recTab >= 0 && f.humanTap(recTab)) {
+                if (recTab >= 0 && f.pressNode(recTab)) {
                     report("正在切回推荐双列流…");
                     after(gaussianDelay(1050, 220), this::awaitFeed);
                     return;
@@ -307,16 +307,12 @@ public final class FeedService extends AccessibilityService {
         if (now() >= deadline) {
             stopForPageChange(plan.searchMode ? "未回到搜索结果页" : "未回到推荐页");
         } else {
-            int backIdx = f.back();
-            if (backIdx >= 0 && now() > deadline - 2500) {
-                f.humanTap(backIdx);
-            }
             after(gaussianDelay(750, 170), this::awaitFeed);
         }
     }
 
     private void executeSearchInput(Frame f, int boxIdx) {
-        f.humanTap(boxIdx);
+        f.pressNode(boxIdx);
         after(gaussianDelay(680, 160), nextFrame -> {
             int b2 = nextFrame.searchBox();
             if (b2 >= 0) {
@@ -331,7 +327,7 @@ public final class FeedService extends AccessibilityService {
 
     private void clickSearchSubmit(Frame f) {
         int submitIdx = f.searchSubmit();
-        if (submitIdx >= 0 && f.humanTap(submitIdx)) {
+        if (submitIdx >= 0 && f.pressNode(submitIdx)) {
             report("正在搜索「" + plan.searchQuery + "」…");
             deadline = now() + 8000;
             after(gaussianDelay(1650, 350), this::awaitFeed);
@@ -355,24 +351,11 @@ public final class FeedService extends AccessibilityService {
             return;
         }
 
-        if (notesSinceWaveRest >= nextWaveRestThreshold) {
-            notesSinceWaveRest = 0;
-            notesSinceMicroRest = 0;
-            nextWaveRestThreshold = ThreadLocalRandom.current().nextInt(28, 42);
-            long waveRestMs = gaussianDelay(46000, 11000);
-            lastActionAt = now() + waveRestMs;
-            report(String.format(Locale.CHINA, "波次深度歇息 %.0f 秒（模拟真人刷累歇息）…", waveRestMs / 1000f));
-            after(waveRestMs, this::choose);
-            return;
-        }
-
-        if (notesSinceMicroRest >= nextMicroRestThreshold) {
-            notesSinceMicroRest = 0;
-            nextMicroRestThreshold = ThreadLocalRandom.current().nextInt(6, 12);
-            long restMs = gaussianDelay(9500, 2400);
-            lastActionAt = now() + restMs;
-            report(String.format(Locale.CHINA, "拟人歇息 %.1f 秒…", restMs / 1000f));
-            after(restMs, this::choose);
+        if (notesSinceBreak >= 25) {
+            notesSinceBreak = 0;
+            report("休息 20 秒，随后继续任务");
+            restingUntil = now() + 20000;
+            after(20000, this::choose);
             return;
         }
 
@@ -392,13 +375,6 @@ public final class FeedService extends AccessibilityService {
 
         for (UiProbe.Card c : candidates) {
             if (plan.matchesIndustry(c.rawTitle)) {
-                // 20% 概率跳过首张候选卡片，模拟人眼在双列流中挑选感兴趣封面的随机性
-                if (candidates.size() > 1 && matchedCard == null
-                        && ThreadLocalRandom.current().nextInt(100) < 20) {
-                    seen.add(c.key);
-                    screenSkipped++;
-                    continue;
-                }
                 matchedCard = c;
                 break;
             } else {
@@ -412,9 +388,10 @@ public final class FeedService extends AccessibilityService {
             int maxScrollLimit = plan.hasIndustryFilter() ? 12 : 5;
             if (++scrolls > maxScrollLimit) {
                 scrolls = 0;
-                if (!plan.searchMode) {
+                if (!plan.searchMode && !refreshedWithoutProgress) {
+                    refreshedWithoutProgress = true;
                     int recTab = f.recommendTab();
-                    if (recTab >= 0 && f.humanTap(recTab)) {
+                    if (recTab >= 0 && f.pressNode(recTab)) {
                         report("已刷新推荐流，继续寻找笔记");
                         after(gaussianDelay(1650, 340), this::choose);
                         return;
@@ -426,13 +403,9 @@ public final class FeedService extends AccessibilityService {
             if (screenSkipped > 0) {
                 report("扫过 " + screenSkipped + " 篇封面，继续下滑浏览");
             } else {
-                report("拟人非线性下滑浏览下一屏");
+                report("列表下一屏");
             }
-            boolean moved = f.swipeFeedNatural(plan.searchMode);
-            if (!moved) {
-                int scroller = f.scroller();
-                moved = scroller >= 0 && f.act(scroller, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null);
-            }
+            boolean moved = f.scrollList(plan.searchMode);
             if (!moved) {
                 stopForPageChange("滑动未响应");
                 return;
@@ -448,25 +421,20 @@ public final class FeedService extends AccessibilityService {
         anchor = draft = null;
         currentIsVideo = false;
 
-        // 拟人化：看到封面后先停顿 0.65~1.55 秒模拟扫一眼标题，再点击进入
-        long glanceMs = gaussianDelay(980, 260);
-        String prefix = plan.hasIndustryFilter() ? "瞄中行业词封面：" : "看到感兴趣封面：";
-        report(prefix + cardKey.substring(0, Math.min(8, cardKey.length())) + "…");
-
-        after(glanceMs, tapFrame -> {
+        report("正在打开下一篇笔记…");
+        after(500, tapFrame -> {
             if (!tapFrame.activeFeed(plan.searchMode)) {
-                choose(tapFrame);
+                stopForPageChange("打开笔记前页面已变化");
                 return;
             }
-            // 重新在当前帧匹配同 key 卡片（防止期间列表微动），找不到则退回原 target 索引
-            int tapIndex = targetCard.target;
-            for (UiProbe.Card fresh : tapFrame.visibleCards(Collections.emptySet())) {
-                if (fresh.key.equals(cardKey)) {
-                    tapIndex = fresh.target;
-                    break;
-                }
+            // 节点下标只在当前帧有效，从不回退到上一次快照的坐标。
+            int tapIndex = tapFrame.cardTarget(cardKey);
+            if (tapIndex < 0) {
+                report("封面已移出当前页面，跳过");
+                after(350, this::choose);
+                return;
             }
-            if (!tapFrame.humanTap(tapIndex)) {
+            if (!tapFrame.pressNode(tapIndex)) {
                 report("卡片点击未生效，跳过该篇");
                 after(gaussianDelay(850, 200), this::choose);
                 return;
@@ -499,107 +467,65 @@ public final class FeedService extends AccessibilityService {
         if (!f.detail()) {
             if (now() < deadline) {
                 after(500, this::opened);
+            } else if (f.activeFeed(plan.searchMode)) {
+                recordSkip("笔记未打开");
+                after(350, this::choose);
             } else {
-                stopForPageChange("未识别到笔记详情");
+                stopForPageChange("未识别到笔记详情或原列表");
             }
             return;
         }
-        notesSinceMicroRest++;
-        notesSinceWaveRest++;
-        UiProbe.Note note = f.note(cardKey);
+        UiProbe.Note note = f.noteMatchingCard(cardKey);
         anchor = note == null ? null : note.anchor;
-        RunState.viewed++;
-        int seconds = sampleHumanDwellSeconds();
-
         currentIsVideo = f.isVideoNote();
-        UiProbe.CarouselInfo initialCarousel = currentIsVideo ? null : f.detectMultiImageCarousel();
-        String mediaTag = currentIsVideo
-                ? "视频"
-                : (initialCarousel != null ? "多图(" + initialCarousel.totalPages + "张)" : "单图/正文");
+        int seconds = sampleHumanDwellSeconds();
+        report("正在查看第 " + (RunState.viewed + 1) + "/" + plan.limit + " 篇 · "
+                + (currentIsVideo ? "视频原地播放" : "详情原地停留") + " " + seconds + "秒");
+        restingUntil = now() + seconds * 1000L;
+        // 不滑动任何详情页。部分客户端首帧没有播放器标记，
+        // 全屏视频上的纵向手势会翻到下一条，不能用“未检测到视频”来放行。
+        after(seconds * 1000L, this::read);
+    }
 
-        report("阅读第 " + RunState.viewed + "/" + plan.limit + " 篇[" + mediaTag + "] · " + seconds + "秒");
-
-        long totalMs = seconds * 1000L;
-        lastActionAt = now() + totalMs + 3000L;
-
-        if (currentIsVideo) {
-            // 视频笔记：严禁上下滑动切视频，全程原地观看停留
-            after(totalMs, this::read);
-            return;
-        }
-
-        if (seconds >= 5) {
-            // 初看缓冲（1.1~1.9秒）后再开始首次翻图或下滑阅读正文
-            long settleMs = gaussianDelay(1450, 260);
-            long remainMs = Math.max(2500L, totalMs - settleMs);
-            long step1 = (long) (remainMs * (0.30 + ThreadLocalRandom.current().nextDouble() * 0.14));
-            long step2 = (long) (remainMs * (0.30 + ThreadLocalRandom.current().nextDouble() * 0.14));
-            long step3 = Math.max(850L, remainMs - step1 - step2);
-
-            final int maxSwipes = (initialCarousel != null)
-                    ? Math.min(initialCarousel.totalPages - initialCarousel.currentPage, ThreadLocalRandom.current().nextInt(1, 4))
-                    : 0;
-
-            after(settleMs + step1, mid1 -> {
-                if (!mid1.detail() || !mid1.sameNote(anchor)) {
-                    after(450, this::read);
-                    return;
-                }
-                if (!mid1.isVideoNote()) {
-                    UiProbe.CarouselInfo c1 = mid1.detectMultiImageCarousel();
-                    if (maxSwipes >= 1 && c1 != null && c1.canSwipeNext()) {
-                        mid1.swipeCarouselLeft(c1);
-                    } else {
-                        mid1.swipeDetailNatural(false);
-                    }
-                }
-
-                after(step2, mid2 -> {
-                    if (mid2.detail() && mid2.sameNote(anchor) && !mid2.isVideoNote()) {
-                        UiProbe.CarouselInfo c2 = mid2.detectMultiImageCarousel();
-                        int roll = ThreadLocalRandom.current().nextInt(100);
-                        if (maxSwipes >= 2 && c2 != null && c2.canSwipeNext() && roll < 70) {
-                            mid2.swipeCarouselLeft(c2);
-                        } else if (roll < 55) {
-                            mid2.swipeDetailNatural(false);
-                        } else if (roll < 78) {
-                            // 23% 概率模拟真人往回轻微翻看正文或上一张图
-                            mid2.swipeDetailNatural(true);
-                        }
-                    }
-                    after(step3, this::read);
-                });
-            });
-        } else {
-            after(totalMs, this::read);
-        }
+    private void recordSkip(String reason) {
+        RunState.pageSkips++;
+        report(reason + "，已跳过");
     }
 
     private boolean checkDetail(Frame f) {
-        if (f.inEditor()) return false;
-        if (!f.detail()) {
-            stopForPageChange("详情页状态变化");
-            return false;
+        switch (RunSafety.detailDecision(f.inEditor(), f.activeFeed(plan.searchMode), f.detail(),
+                anchor != null, anchor != null && f.sameNote(anchor))) {
+            case CONTINUE:
+                return true;
+            case RETURN_TO_LIST:
+                recordSkip("笔记变动或身份无法确认，未继续互动");
+                leave(f);
+                break;
+            case ON_LIST:
+                recordSkip("已回到原列表，未继续互动");
+                after(400, this::choose);
+                break;
+            default:
+                stopForPageChange("发现意外页面或输入框，未继续互动");
         }
-        if (anchor != null && !f.sameNote(anchor)) {
-            stopForPageChange("笔记内容已切换");
-            return false;
-        }
-        return true;
+        return false;
     }
 
     private void read(Frame f) {
-        if (!checkDetail(f)) return;
-        UiProbe.Note note = f.note(cardKey);
-        if (note != null) anchor = note.anchor;
-
-        // 阅读结束到开始互动之间的自然犹豫停顿（0.6~1.4秒）
-        after(gaussianDelay(920, 220), readyFrame -> {
-            if (!checkDetail(readyFrame)) return;
-            List<Integer> order = new ArrayList<>(Arrays.asList(0, 1, 2));
-            Collections.shuffle(order, ThreadLocalRandom.current());
-            runShuffledActions(readyFrame, order, 0);
-        });
+        if (!f.detail() || (anchor != null && !f.sameNote(anchor))) {
+            checkDetail(f);
+            return;
+        }
+        RunState.viewed++;
+        refreshedWithoutProgress = false;
+        notesSinceBreak++;
+        report("已浏览 " + RunState.viewed + "/" + plan.limit + " 篇");
+        if (anchor == null) {
+            report("笔记标题无法核对，仅计浏览，不互动");
+            leave(f);
+            return;
+        }
+        after(500, ready -> runShuffledActions(ready, Arrays.asList(0, 1, 2), 0));
     }
 
     private void runShuffledActions(Frame f, List<Integer> order, int idx) {
@@ -626,7 +552,7 @@ public final class FeedService extends AccessibilityService {
     private void doLike(Frame f, Runnable next) {
         if (Plan.hit(plan.like)) {
             int index = f.toggleLike();
-            if (index >= 0 && f.humanTap(index)) {
+            if (index >= 0 && f.pressNode(index)) {
                 after(gaussianDelay(1050, 220), check -> {
                     if (!checkDetail(check)) return;
                     if (check.confirmedLike()) {
@@ -644,7 +570,7 @@ public final class FeedService extends AccessibilityService {
     private void doSave(Frame f, Runnable next) {
         if (Plan.hit(plan.save)) {
             int index = f.toggleSave();
-            if (index >= 0 && f.humanTap(index)) {
+            if (index >= 0 && f.pressNode(index)) {
                 after(gaussianDelay(1050, 220), check -> {
                     if (!checkDetail(check)) return;
                     if (check.confirmedSave()) {
@@ -662,7 +588,7 @@ public final class FeedService extends AccessibilityService {
     private void doFollow(Frame f, Runnable next) {
         if (Plan.hit(plan.follow)) {
             int index = f.toggleFollow();
-            if (index >= 0 && f.humanTap(index)) {
+            if (index >= 0 && f.pressNode(index)) {
                 after(gaussianDelay(1150, 240), check -> {
                     if (!checkDetail(check)) return;
                     if (check.confirmedFollow()) {
@@ -698,7 +624,7 @@ public final class FeedService extends AccessibilityService {
     private void generate(String note) {
         final int expected = token;
         final Plan p = plan;
-        lastActionAt = now() + 25000;
+        restingUntil = now() + 25000;
         report("模型正在生成评论…");
         worker = new Thread(() -> {
             String result = "";
@@ -733,7 +659,7 @@ public final class FeedService extends AccessibilityService {
                     }
                 });
             });
-        }, "Shiye-DeepSeek");
+        }, "Spark-Comment");
         worker.start();
     }
 
@@ -772,7 +698,7 @@ public final class FeedService extends AccessibilityService {
     private void openEditor(Frame f) {
         if (!checkDetail(f)) return;
         int promptIdx = f.prompt();
-        if (promptIdx < 0 || !f.humanTap(promptIdx)) {
+        if (promptIdx < 0 || !f.pressNode(promptIdx)) {
             report("未找到底部评论框，跳过评论");
             leave(f);
             return;
@@ -783,42 +709,14 @@ public final class FeedService extends AccessibilityService {
         after(gaussianDelay(1050, 220), this::fill);
     }
 
-    /**
-     * 将评论按标点或 2~4 个字符拆分为拟人输入短语，模拟手机拼音输入法分段上屏节奏
-     */
-    private List<String> buildTypingChunks(String text) {
-        List<String> chunks = new ArrayList<>();
-        if (text == null || text.isEmpty()) return chunks;
-        ThreadLocalRandom rnd = ThreadLocalRandom.current();
-        int len = text.length();
-        int pos = 0;
-        while (pos < len) {
-            int step = rnd.nextInt(2, 5); // 每次上屏 2~4 个字
-            int next = Math.min(len, pos + step);
-            // 若紧跟中文或英文标点，则连同标点一起上屏，更符合输入法习惯
-            while (next < len && "，。！？、；：~～…,.!?".indexOf(text.charAt(next)) >= 0) {
-                next++;
-            }
-            chunks.add(text.substring(0, next));
-            pos = next;
-        }
-        return chunks;
-    }
-
     private void fill(Frame f) {
         int index = f.editor();
         if (index < 0) {
             if (now() < deadline) {
                 after(450, this::fill);
             } else {
-                inCommentFlow = false;
                 report("评论输入框未弹出，跳过评论");
-                if (f.commentDrawerOpen() || !f.detail()) {
-                    backInTarget();
-                    after(950, this::leave);
-                } else {
-                    leave(f);
-                }
+                leave(f);
             }
             return;
         }
@@ -827,67 +725,24 @@ public final class FeedService extends AccessibilityService {
             stopRun("检测到已有草稿，任务已停止，未改动原草稿");
             return;
         }
-        if (!editor.focused) {
-            f.humanTap(index);
-        }
-
-        List<String> chunks = buildTypingChunks(draft);
-        if (chunks.isEmpty()) {
-            inCommentFlow = false;
-            backInTarget();
-            after(800, this::leave);
+        if (anchor == null || !f.sameNote(anchor) || draft == null || draft.isEmpty()) {
+            stopRun("输入框打开后无法核对原笔记，未填写评论");
             return;
         }
-
-        // 输入法弹出后先停顿 0.5~0.9 秒再开始敲第一个词
-        after(gaussianDelay(680, 150), startFrame -> typeChunkStep(startFrame, chunks, 0));
-    }
-
-    private void typeChunkStep(Frame f, List<String> chunks, int stepIdx) {
-        int index = f.editor();
-        if (index < 0) {
-            inCommentFlow = false;
-            report("输入框意外关闭，跳过评论");
-            after(800, this::leave);
-            return;
-        }
-        UiProbe.Node editor = f.nodes.get(index);
-        String expectedText = stepIdx == 0 ? "" : chunks.get(stepIdx - 1);
-        if (!RunSafety.draftUnchanged(editor.text, editor.showingHint, expectedText)) {
-            stopRun("检测到草稿已变化，任务已停止，未发送");
-            return;
-        }
-        String partial = chunks.get(stepIdx);
         Bundle val = new Bundle();
-        val.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, partial);
+        val.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, draft);
         if (!f.act(index, AccessibilityNodeInfo.ACTION_SET_TEXT, val)) {
-            inCommentFlow = false;
-            report("评论输入未成功，已跳过");
-            backInTarget();
-            after(850, this::leave);
+            stopRun("评论输入未成功，任务已停止，未发送");
             return;
         }
-
-        int totalSteps = chunks.size();
-        report(String.format(Locale.CHINA, "正在拟人输入评论 (%d/%d)…", stepIdx + 1, totalSteps));
-        lastActionAt = now() + 15000;
-
-        if (stepIdx + 1 < totalSteps) {
-            // 每段词之间停顿 550~1350ms（遇到标点后额外再停顿 350ms 模拟换气思考）
-            boolean endsWithPunct = "，。！？、；：~～…,.!?".indexOf(partial.charAt(partial.length() - 1)) >= 0;
-            long pauseMs = gaussianDelay(endsWithPunct ? 1050 : 760, 230);
-            after(pauseMs, nextFrame -> typeChunkStep(nextFrame, chunks, stepIdx + 1));
-        } else {
-            // 全部输完后，停顿 1.3~2.3 秒模拟真人通读检查一遍再点发送
-            report("输入完成，核对后准备发送…");
-            after(gaussianDelay(1680, 340), this::submit);
-        }
+        report("输入完成，正在核对笔记和草稿");
+        after(800, this::submit);
     }
 
     private void submit(Frame f) {
         int index = f.editor();
         int sendIdx = f.send();
-        if (index < 0 || sendIdx < 0) {
+        if (index < 0 || sendIdx < 0 || anchor == null || !f.sameNote(anchor)) {
             stopRun("评论界面已变化，任务已停止，未发送");
             return;
         }
@@ -897,7 +752,7 @@ public final class FeedService extends AccessibilityService {
             stopRun("检测到草稿已变化，任务已停止，未发送");
             return;
         }
-        if (!f.humanTap(sendIdx)) {
+        if (!f.pressNode(sendIdx)) {
             stopRun("发送点击未生效，结果未确认，任务已停止");
             return;
         }
@@ -921,24 +776,38 @@ public final class FeedService extends AccessibilityService {
     }
 
     private void leave(Frame f) {
+        returnAttempts = 0;
+        returnFromOwnedEditor = inCommentFlow;
         inCommentFlow = false;
-        currentIsVideo = false;
         draft = null;
-        if (f.activeFeed(plan.searchMode)) {
-            after(gaussianDelay(950, 240), this::choose);
-            return;
+        deadline = now() + 7000;
+        returnToList(f, true);
+    }
+
+    private void returnToList(Frame f, boolean mayBack) {
+        // 勿把搜索结果上的“返回”当成视频详情页的返回按钮。
+        switch (RunSafety.returnDecision(f.inEditor(), f.activeFeed(plan.searchMode), f.detail(),
+                (returnFromOwnedEditor || returnAttempts > 0) && f.commentDrawerOpen(),
+                returnAttempts, now() >= deadline, mayBack)) {
+            case ON_LIST:
+                anchor = null;
+                currentIsVideo = false;
+                after(500, this::choose);
+                break;
+            case BACK:
+                returnAttempts++;
+                if (!backInTarget()) {
+                    stopForPageChange("返回原列表失败");
+                    return;
+                }
+                after(1000, next -> returnToList(next, true));
+                break;
+            case WAIT:
+                after(500, next -> returnToList(next, true));
+                break;
+            default:
+                stopForPageChange("无法确认回到原列表");
         }
-        int backIdx = f.back();
-        boolean left = false;
-        // 55% 概率点击左上角返回箭头，45% 概率模拟系统侧滑返回
-        if (backIdx >= 0 && ThreadLocalRandom.current().nextInt(100) < 55) {
-            left = f.humanTap(backIdx);
-        }
-        if (!left) {
-            backInTarget();
-        }
-        deadline = now() + 6500;
-        after(gaussianDelay(1250, 280), this::awaitFeed);
     }
 
     private static String string(CharSequence s) { return s == null ? "" : s.toString().trim(); }
@@ -1001,107 +870,14 @@ public final class FeedService extends AccessibilityService {
             return item.performAction(action, args);
         }
 
-        boolean humanTap(int index) {
-            if (index < 0 || index >= raw.size() || index >= nodes.size() || !available() || !targetIsActive()) return false;
-            AccessibilityNodeInfo item = raw.get(index);
-            if (!item.refresh() || !target(item) || !item.isVisibleToUser() || !item.isEnabled()) return false;
-
-            Rect box = new Rect();
-            item.getBoundsInScreen(box);
-            int safeL = Math.max(4, box.left + Math.round(box.width() * 0.22f));
-            int safeR = Math.min(metrics.widthPixels - 4, box.right - Math.round(box.width() * 0.22f));
-            int safeT = Math.max(4, box.top + Math.round(box.height() * 0.22f));
-            int safeB = Math.min(metrics.heightPixels - 4, box.bottom - Math.round(box.height() * 0.22f));
-
-            if (safeR <= safeL || safeB <= safeT) {
-                return act(index, AccessibilityNodeInfo.ACTION_CLICK, null);
-            }
-
-            ThreadLocalRandom rnd = ThreadLocalRandom.current();
-            float cx = (safeL + safeR) * 0.5f;
-            float cy = (safeT + safeB) * 0.5f;
-            float rx = (safeR - safeL) * 0.22f;
-            float ry = (safeB - safeT) * 0.22f;
-
-            float tapX = Math.max(safeL, Math.min(safeR, (float) (cx + rnd.nextGaussian() * rx)));
-            float tapY = Math.max(safeT, Math.min(safeB, (float) (cy + rnd.nextGaussian() * ry)));
-
-            long holdMs = rnd.nextLong(52, 128);
-            Path path = new Path();
-            path.moveTo(tapX, tapY);
-            path.lineTo(tapX + rnd.nextFloat() * 2.6f - 1.3f, tapY + rnd.nextFloat() * 2.6f - 1.3f);
-
-            GestureDescription gesture = new GestureDescription.Builder()
-                    .addStroke(new GestureDescription.StrokeDescription(path, 0, holdMs))
-                    .build();
-            boolean dispatched = targetIsActive() && dispatchGesture(gesture, null, null);
-            return dispatched || act(index, AccessibilityNodeInfo.ACTION_CLICK, null);
+        boolean pressNode(int index) {
+            return act(index, AccessibilityNodeInfo.ACTION_CLICK, null);
         }
 
-        boolean swipeFeedNatural(boolean searchMode) {
-            if (!activeFeed(searchMode) || nodes.isEmpty()) return false;
-            ThreadLocalRandom rnd = ThreadLocalRandom.current();
-            float startX = metrics.widthPixels * (0.50f + rnd.nextFloat() * 0.18f);
-            float endX = startX - metrics.widthPixels * (0.02f + rnd.nextFloat() * 0.06f);
-            float startY = metrics.heightPixels * (0.70f + rnd.nextFloat() * 0.09f);
-            float endY = metrics.heightPixels * (0.22f + rnd.nextFloat() * 0.11f);
-
-            long duration = Math.max(360L, Math.min(720L, Math.round(490 + rnd.nextGaussian() * 75)));
-            Path motion = new Path();
-            motion.moveTo(startX, startY);
-            float midX = (startX + endX) * 0.5f + metrics.widthPixels * (0.015f + rnd.nextFloat() * 0.028f);
-            float midY = startY + (endY - startY) * 0.42f;
-            motion.quadTo(midX, midY, endX, endY);
-
-            GestureDescription gesture = new GestureDescription.Builder()
-                    .addStroke(new GestureDescription.StrokeDescription(motion, 0, duration)).build();
-            return targetIsActive() && dispatchGesture(gesture, null, null);
-        }
-
-        void swipeDetailNatural(boolean scrollBackUp) {
-            if (currentIsVideo || isVideoNote()) return;
-            ThreadLocalRandom rnd = ThreadLocalRandom.current();
-            float startX = metrics.widthPixels * (0.48f + rnd.nextFloat() * 0.16f);
-            float endX = startX + (rnd.nextFloat() * 0.04f - 0.02f) * metrics.widthPixels;
-            float startY, endY;
-            if (scrollBackUp) {
-                // 轻微向下滑动（往回翻看上一屏正文）
-                startY = metrics.heightPixels * (0.38f + rnd.nextFloat() * 0.06f);
-                endY = metrics.heightPixels * (0.58f + rnd.nextFloat() * 0.07f);
-            } else {
-                // 正常向上滑动阅读下方正文
-                startY = metrics.heightPixels * (0.63f + rnd.nextFloat() * 0.07f);
-                endY = metrics.heightPixels * (0.36f + rnd.nextFloat() * 0.09f);
-            }
-            Path motion = new Path();
-            motion.moveTo(startX, startY);
-            motion.quadTo((startX + endX) * 0.5f + 14f, (startY + endY) * 0.5f, endX, endY);
-            GestureDescription gesture = new GestureDescription.Builder()
-                    .addStroke(new GestureDescription.StrokeDescription(motion, 0, rnd.nextLong(370, 580))).build();
-            if (targetIsActive()) dispatchGesture(gesture, null, null);
-        }
-
-        void swipeCarouselLeft(CarouselInfo carousel) {
-            if (currentIsVideo || isVideoNote() || carousel == null || !carousel.canSwipeNext()) return;
-            ThreadLocalRandom rnd = ThreadLocalRandom.current();
-            float boxL = metrics.widthPixels * (carousel.l / 1000f);
-            float boxR = metrics.widthPixels * (carousel.r / 1000f);
-            float boxT = metrics.heightPixels * (carousel.t / 1000f);
-            float boxB = metrics.heightPixels * (carousel.b / 1000f);
-            float boxW = Math.max(200f, boxR - boxL);
-            float boxH = Math.max(160f, boxB - boxT);
-
-            float startX = boxL + boxW * (0.75f + rnd.nextFloat() * 0.09f);
-            float endX = boxL + boxW * (0.20f + rnd.nextFloat() * 0.08f);
-            float startY = boxT + boxH * (0.42f + rnd.nextFloat() * 0.16f);
-            float endY = startY + boxH * (rnd.nextFloat() * 0.04f - 0.02f);
-
-            Path motion = new Path();
-            motion.moveTo(startX, startY);
-            motion.quadTo((startX + endX) * 0.5f, startY - 12f, endX, endY);
-            GestureDescription gesture = new GestureDescription.Builder()
-                    .addStroke(new GestureDescription.StrokeDescription(motion, 0, rnd.nextLong(310, 470))).build();
-            if (targetIsActive()) dispatchGesture(gesture, null, null);
+        boolean scrollList(boolean searchMode) {
+            if (!activeFeed(searchMode)) return false;
+            int index = scroller();
+            return index >= 0 && act(index, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null);
         }
 
         @Override public void close() {
@@ -1149,11 +925,11 @@ public final class FeedService extends AccessibilityService {
         paused = !paused;
         if (pauseBtn != null) {
             pauseBtn.setText(paused ? "继续" : "暂停");
-            pauseBtn.setBackground(bg(paused ? 0xFF2EA07A : 0x26FFFFFF, 10, 0x33FFFFFF, 1));
+            pauseBtn.setBackground(bg(paused ? 0xFFA74D24 : 0x26FFFFFF, 10, 0x33FFFFFF, 1));
         }
         if (subStatus != null) {
             subStatus.setText(paused ? "已暂停" : "运行中");
-            subStatus.setTextColor(paused ? 0xFFF7CA63 : 0xFF5EEAD4);
+            subStatus.setTextColor(paused ? 0xFFF7CA63 : 0xFFFFC779);
         }
         report(paused ? "已暂停任务（点击继续恢复）" : "已恢复自动运行");
     }
@@ -1165,9 +941,9 @@ public final class FeedService extends AccessibilityService {
         banner.setPadding(dp(13), dp(11), dp(13), dp(11));
         GradientDrawable shellBg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{0xEE0F2924, 0xF2153831});
+                new int[]{0xF2181520, 0xF23B211F});
         shellBg.setCornerRadius(dp(18));
-        shellBg.setStroke(dp(1), 0x387CE6C8);
+        shellBg.setStroke(dp(1), 0x38FFC695);
         banner.setBackground(shellBg);
         banner.setElevation(dp(8));
 
@@ -1175,17 +951,17 @@ public final class FeedService extends AccessibilityService {
         topBar.setGravity(Gravity.CENTER_VERTICAL);
 
         View dot = new View(this);
-        dot.setBackground(bg(0xFF34D399, 4, 0, 0));
+        dot.setBackground(bg(0xFFFFA65D, 4, 0, 0));
         LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(7), dp(7));
         dotLp.rightMargin = dp(6);
         topBar.addView(dot, dotLp);
 
-        TextView brand = label("拾页助手", 0xFFE2F5EE, 12.5f, true);
+        TextView brand = label("星火", 0xFFFFF3E9, 12.5f, true);
         topBar.addView(brand);
 
-        subStatus = label("运行中", 0xFF5EEAD4, 10f, true);
+        subStatus = label("运行中", 0xFFFFC779, 10f, true);
         subStatus.setPadding(dp(6), dp(2), dp(6), dp(2));
-        subStatus.setBackground(bg(0x2234D399, 6, 0, 0));
+        subStatus.setBackground(bg(0x22FFA65D, 6, 0, 0));
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(-2, -2);
         badgeLp.leftMargin = dp(6);
         topBar.addView(subStatus, badgeLp);
@@ -1218,7 +994,7 @@ public final class FeedService extends AccessibilityService {
 
         statsRow = new LinearLayout(this);
         statsRow.setGravity(Gravity.CENTER_VERTICAL);
-        counterText = label("进度 0/0  ·  赞 0  藏 0  关 0  评 0", 0xFFA7D7C5, 11.5f, false);
+        counterText = label("进度 0/0  ·  赞 0  藏 0  关 0  评请求 0", 0xFFEAC9B8, 11.5f, false);
         statsRow.addView(counterText);
         LinearLayout.LayoutParams statsLp = new LinearLayout.LayoutParams(-1, -2);
         statsLp.topMargin = dp(6);
@@ -1231,7 +1007,7 @@ public final class FeedService extends AccessibilityService {
         LinearLayout.LayoutParams revLp = new LinearLayout.LayoutParams(-1, -2);
         revLp.topMargin = dp(9);
 
-        TextView aiTag = label("DeepSeek 拟写评论预览：", 0xFF7CE6C8, 11.5f, true);
+        TextView aiTag = label("DeepSeek 拟写评论预览：", 0xFFFFC695, 11.5f, true);
         review.addView(aiTag);
 
         quote = label("", Color.WHITE, 14f, false);
@@ -1243,7 +1019,7 @@ public final class FeedService extends AccessibilityService {
 
         LinearLayout actions = new LinearLayout(this);
         actions.setGravity(Gravity.END);
-        actions.addView(hudButton("跳过本条", 0x26FFFFFF, 0xFFE2F5EE, v -> decide(false)));
+        actions.addView(hudButton("跳过本条", 0x26FFFFFF, 0xFFFFF3E9, v -> decide(false)));
         TextView submit = hudButton("确认发送", 0xFFF7CA63, 0xFF142F2B, v -> decide(true));
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-2, -2);
         subLp.leftMargin = dp(8);
@@ -1302,7 +1078,7 @@ public final class FeedService extends AccessibilityService {
 
     private android.graphics.drawable.Drawable createProgressDrawable() {
         GradientDrawable bgTrack = bg(0x28FFFFFF, 3, 0, 0);
-        GradientDrawable fgFill = bg(0xFF34D399, 3, 0, 0);
+        GradientDrawable fgFill = bg(0xFFFFA65D, 3, 0, 0);
         android.graphics.drawable.ClipDrawable clip =
                 new android.graphics.drawable.ClipDrawable(fgFill, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL);
         return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{bgTrack, clip});

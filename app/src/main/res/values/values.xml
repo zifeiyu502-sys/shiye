@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="access_description">仅在你主动开始任务后，读取小红书页面上可访问的文字和控件，按你的设置打开笔记、滑动、点赞、关注、输入并发送评论。启用 AI 评论时会将识别到的笔记文字发送到你指定的模型服务。通过悬浮条随时停止。</string>
-    <style name="LeafTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+    <style name="SparkTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#116653</item>
-        <item name="android:windowBackground">#F5F7F3</item>
-        <item name="android:statusBarColor">#F5F7F3</item>
+        <item name="android:colorAccent">#9B3B1E</item>
+        <item name="android:windowBackground">#FFF7EF</item>
+        <item name="android:statusBarColor">#FFF7EF</item>
         <item name="android:navigationBarColor">#FFFFFF</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>

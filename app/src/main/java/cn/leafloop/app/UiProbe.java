@@ -260,7 +260,7 @@ class UiProbe {
     }
 
     boolean feed() {
-        if (inEditor()) return false;
+        if (inEditor() || videoRail()) return false;
         boolean nav = false, discovery = false, recommend = false, picked = false, alternate = false;
         for (int i = 0; i < nodes.size(); i++) {
             Node n = nodes.get(i);
@@ -320,7 +320,7 @@ class UiProbe {
     }
 
     boolean searchResultsFeed() {
-        if (inEditor() || feed()) return false;
+        if (inEditor() || videoRail() || feed()) return false;
         boolean hasBack = false;
         boolean hasTopSearch = false;
         boolean hasResultTab = false;
@@ -455,6 +455,17 @@ class UiProbe {
         return cards;
     }
 
+    int cardTarget(String key) {
+        int target = -1;
+        for (Card card : visibleCards(Collections.emptySet())) {
+            if (card.key.equals(key)) {
+                if (target >= 0) return -1;
+                target = card.target;
+            }
+        }
+        return target;
+    }
+
     int scroller() {
         int index = -1, largest = 0;
         for (int i = 0; i < nodes.size(); i++) {
@@ -477,7 +488,7 @@ class UiProbe {
      */
     private boolean videoRail() {
         int rightRailHits = 0;
-        boolean hasSeekOrPlayer = false;
+        boolean hasSeekOrPlayer = false, fullScreenPlayer = false;
         for (Node n : nodes) {
             if (!n.visible) continue;
             if (n.x() > 780 && n.y() > 240 && n.y() < 920) {
@@ -485,13 +496,18 @@ class UiProbe {
                     rightRailHits++;
                 }
             }
+            if (n.w() >= 720 && n.h() >= 550 &&
+                    (n.id.matches(".*(?:video_player|player_view|surface_view|texture_view|ijk_player).*")
+                    || n.cls.endsWith("SurfaceView") || n.cls.endsWith("TextureView"))) {
+                fullScreenPlayer = true;
+            }
             if (n.cls.contains("SeekBar")
                     || n.id.matches(".*(?:video_player|player_view|seek_bar|video_progress|surface_view|texture_view|ijk_player).*")
                     || n.matches("(?:暂停|播放|视频进度|快进|倍速)(?:[,， ]*按钮)?")) {
                 hasSeekOrPlayer = true;
             }
         }
-        return rightRailHits >= 2 || (hasSeekOrPlayer && rightRailHits >= 1);
+        return fullScreenPlayer || rightRailHits >= 2 || (hasSeekOrPlayer && rightRailHits >= 1);
     }
 
     private boolean inActions(Node n, boolean video) {
@@ -543,6 +559,18 @@ class UiProbe {
         return n >= 4 && (current.contains(original.substring(0, n)) || original.contains(current.substring(0, n)));
     }
 
+    Note noteMatchingCard(String key) {
+        if (key == null || key.length() < 3) return null;
+        Note match = note(key);
+        return match != null && stableMatch(key, match.anchor) ? match : null;
+    }
+
+    private static boolean stableMatch(String a, String b) {
+        if (a.equals(b)) return a.length() >= 3;
+        int k = Math.min(a.length(), b.length());
+        return k >= 8 && (a.contains(b) || b.contains(a));
+    }
+
     Note note(String key) {
         int firstComment = 910;
         for (Node n : nodes) if (n.visible && n.y() > 135 && n.matches("(?:共\\s*)?[\\d.万wW+]+\\s*条评论|抢首评|全部评论|还没有评论.*")) {
@@ -580,9 +608,9 @@ class UiProbe {
     }
 
     boolean sameNote(String anchor) {
-        if (anchor == null || anchor.isEmpty()) return true;
+        if (anchor == null || anchor.isEmpty()) return false;
         for (Node n : nodes) {
-            if (contentNode(n) && overlap(anchor, norm(n.label()))) return true;
+            if (contentNode(n) && stableMatch(anchor, norm(n.label()))) return true;
         }
         return false;
     }

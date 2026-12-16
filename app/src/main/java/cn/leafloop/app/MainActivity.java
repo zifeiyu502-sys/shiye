@@ -105,7 +105,7 @@ public final class MainActivity extends Screen {
             ImageView logo = add(top, new ImageView(this), 32, 32);
             logo.setImageResource(R.drawable.mark);
             gap(top, 9);
-            flex(top, "拾页", 23, INK, true);
+            flex(top, "星火", 23, INK, true);
             TextView status = pad(label(linked ? "●  服务已连接" : "●  开启无障碍", 12, linked ? GREEN : 0xff845317, true), 12, 8, 12, 8);
             press(status, linked ? SOFT : 0xfffcedcd, 22, v -> access());
             add(top, status, AUTO, AUTO);
@@ -143,6 +143,7 @@ public final class MainActivity extends Screen {
                 add(bar, button("模拟运行", SOFT, GREEN, v -> simulate()), 0, 52, 0.39f);
                 gap(bar, 10);
                 add(bar, action("开始任务", "play", GREEN, this::start), 0, 52, .61f);
+                row(shell, button("仅浏览（不互动）", PALE, GREEN, v -> start(true)));
             } else {
                 row(bar, action("停止任务", "stop", RED, this::stop));
             }
@@ -212,20 +213,20 @@ public final class MainActivity extends Screen {
         String topTag = searchMode() && !searchQuery().isEmpty()
                 ? "小红书  /  搜索「" + searchQuery() + "」"
                 : "小红书  /  推荐页";
-        add(copy, label(topTag, 13, 0xffddf3e5, true), AUTO, AUTO);
+        add(copy, label(topTag, 13, 0xffffddbc, true), AUTO, AUTO);
         gap(copy, 6);
         LinearLayout number = row(copy, line());
         number.setGravity(Gravity.BOTTOM);
         number.setBaselineAligned(false);
         add(number, label(String.valueOf(count()), 45, WHITE, true), AUTO, AUTO);
         gap(number, 6);
-        add(number, pad(label("篇（上限 1000）", 15, 0xffddf3e5, true), 0, 0, 0, 6), AUTO, AUTO);
+        add(number, pad(label("篇（上限 1000）", 15, 0xffffddbc, true), 0, 0, 0, 6), AUTO, AUTO);
         gap(copy, 8);
         String filterBadge = filterEnabled() && !industryKeywords().isEmpty() ? "  ·  行业定向过滤中" : "";
         add(copy, label("每篇停留   " + min() + (min() == max() ? "" : "–" + max()) + " 秒" + filterBadge, 14, WHITE), AUTO, AUTO);
 
         TextView edit = pad(label("调整计划", 12, WHITE, true), 11, 7, 11, 7);
-        press(edit, 0x4406302a, 14, v -> editPlan());
+        press(edit, 0xB7382025, 14, v -> editPlan());
         FrameLayout.LayoutParams ep = new FrameLayout.LayoutParams(AUTO, AUTO, Gravity.END | Gravity.TOP);
         ep.setMargins(0, dp(13), dp(13), 0);
         hero.addView(edit, ep);
@@ -423,7 +424,7 @@ public final class MainActivity extends Screen {
         slider.setProgress(rate(key));
         slider.setEnabled(random() && !busy);
         slider.setContentDescription(name + "概率");
-        slider.setThumbTintList(ColorStateList.valueOf(random() ? GREEN : 0xffa9bbb3));
+        slider.setThumbTintList(ColorStateList.valueOf(random() ? GREEN : 0xffb4a197));
         slider.setProgressTintList(ColorStateList.valueOf(GREEN));
         TextView percent = add(r, label(rate(key) + "%", 14, random() ? GREEN : MUTED, true), 47, AUTO);
         percent.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
@@ -517,22 +518,25 @@ public final class MainActivity extends Screen {
     }
 
     private void help() {
-        new AlertDialog.Builder(this).setTitle("拾页  1.2  ·  使用说明")
+        new AlertDialog.Builder(this).setTitle("星火  2.0  ·  使用说明")
                 .setMessage("1   支持「发现推荐页」与「关键词搜索」双模式浏览，可在主页「浏览入口与行业定向」中自由配置。\n\n"
                         + "2   开启「行业关键词识别」并填入关键词后，仅标题或卡片包含目标行业词的笔记才会点进阅读互动，其余自动滑动跳过。\n\n"
-                        + "3   回到拾页，点击右上角开启无障碍服务（拾页 · 推荐浏览），支持单次最高 1000 篇连续拟人浏览与 DeepSeek 智能评论。\n\n"
-                        + "4   运行期间遇到弹窗、验证、频率限制、锁屏或离开小红书会停止，请手动处理后重新开始。")
+                        + "3   回到星火，点击右上角开启无障碍服务（星火 · 推荐浏览），支持单次最高 1000 篇连续浏览与 DeepSeek 智能评论。\n\n"
+                        + "4   建议先用「仅浏览（不互动）」跑几篇。视频和图文详情保持原地，只有返回原列表才翻页。\n\n"
+                        + "5   运行期间遇到弹窗、验证、频率限制、锁屏或离开小红书会停止，请手动处理后重新开始。")
                 .setNegativeButton("关闭", null).setPositiveButton("无障碍设置", (d, i) -> access()).show();
     }
 
     private void access() {
-        ask("无障碍服务", "在系统设置中选择「拾页 · 推荐浏览」并开启。服务只在你发起任务且小红书位于前台时操作，可用悬浮窗暂停或停止。", "前往设置", () -> {
+        ask("无障碍服务", "在系统设置中选择「星火 · 推荐浏览」并开启。服务只在你发起任务且小红书位于前台时操作，可用悬浮窗暂停或停止。", "前往设置", () -> {
             try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
             catch (Exception e) { say("请手动打开系统设置中的无障碍服务"); }
         });
     }
 
-    private void start() {
+    private void start() { start(false); }
+
+    private void start(boolean browseOnly) {
         if (RunState.running) { stop(); return; }
         if (!linked) { access(); return; }
         if (searchMode() && searchQuery().isEmpty()) {
@@ -542,7 +546,7 @@ public final class MainActivity extends Screen {
         Intent open = getPackageManager().getLaunchIntentForPackage(TARGET);
         if (open == null) { tell("未找到小红书", "请先在当前手机安装并登录小红书安卓版。"); return; }
         String key = "";
-        if (rate("comment") > 0) {
+        if (!browseOnly && rate("comment") > 0) {
             try { key = token(); } catch (Exception ignored) {}
             String err = AiClient.validate(url(), key, model());
             if (!err.isEmpty()) {
@@ -550,7 +554,11 @@ public final class MainActivity extends Screen {
                 return;
             }
         }
-        final Plan p = plan(key);
+        final Plan configured = browseOnly ? plan("") : plan(key);
+        final Plan p = browseOnly
+                ? new Plan(configured.limit, configured.minSeconds, configured.maxSeconds, 0, 0, 0, 0,
+                        false, configured.searchMode, configured.searchQuery, configured.rawKeywords, "", "", "", "")
+                : configured;
         String msg = "模式：" + p.modeSummary() + "\n"
                 + "共 " + p.limit + " 篇，每篇随机停留 " + p.minSeconds + "–" + p.maxSeconds + " 秒。\n" + p.summary() + "\n\n"
                 + (p.hasIndustryFilter() ? "行业过滤词：" + p.rawKeywords + "（仅匹配命中笔记进入）。\n\n" : "")
@@ -559,7 +567,7 @@ public final class MainActivity extends Screen {
                 + (p.searchMode
                 ? "点击开始后将自动进入小红书搜索「" + p.searchQuery + "」并在结果页双列浏览。"
                 : "请在 30 秒内切到小红书推荐双列页。离开小红书或遇到验证会停止。");
-        ask("确认开始养号任务", msg, "打开小红书并开始", () -> {
+        ask(browseOnly ? "确认仅浏览" : "确认开始任务", msg, "打开小红书并开始", () -> {
             FeedService service = FeedService.instance;
             if (service == null) { access(); return; }
             if (RunState.running) return;
@@ -759,7 +767,20 @@ public final class MainActivity extends Screen {
         gap(panel, 17);
         rule(panel);
         gap(panel, 12);
+        hint(panel, "页面异常跳过 " + RunState.pageSkips + " 篇。");
+        gap(panel, 5);
         hint(panel, "「评请求」只统计已触发的发送请求，不代表评论已发布。");
+        if (n > 0) {
+            gap(panel, 10);
+            row(panel, button("复制进度摘要", SOFT, GREEN, v -> {
+                String snapshot = "星火 · 任务摘要\n浏览 " + RunState.viewed + "/" + n
+                        + " 篇，页面异常跳过 " + RunState.pageSkips + " 篇。\n点赞 "
+                        + RunState.liked + "，收藏 " + RunState.saved + "，关注 " + RunState.followed
+                        + "，评论发送请求 " + RunState.commentRequests + "（不代表发布成功）。";
+                getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("星火任务摘要", snapshot));
+                say("已复制进度摘要");
+            }));
+        }
         if (busy) {
             gap(body, 12);
             row(body, action("停止任务", "stop", RED, this::stop));
