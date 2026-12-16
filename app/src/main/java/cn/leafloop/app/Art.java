@@ -98,9 +98,10 @@ final class Art {
         }
 
         private void drawWave(Canvas c, int color, float... xy) {
+            if (xy.length < 5) return;
             shape.reset();
             shape.moveTo(0, xy[0]);
-            for (int i = 1; i < xy.length; i += 4) {
+            for (int i = 1; i + 3 < xy.length; i += 4) {
                 shape.quadTo(xy[i], xy[i + 1], xy[i + 2], xy[i + 3]);
             }
             shape.lineTo(360, 168);
@@ -146,8 +147,8 @@ final class Art {
             c.drawLine(210, 36, 266, 56, p);
             p.setShader(null);
 
-            drawWave(c, 0xff2c1726, 136, 110, 128, 195, 116, 248, 102, 305, 118, 360, 104);
-            drawWave(c, 0xff1e1120, 148, 125, 138, 215, 128, 275, 134, 325, 118, 360, 122);
+            drawWave(c, 0xff2c1726, 136, 95, 126, 180, 116, 270, 104, 360, 108);
+            drawWave(c, 0xff1e1120, 148, 105, 138, 190, 128, 280, 136, 360, 122);
 
             drawSparkStar(c, 284, 66, 24, 0xffff9f1c);
             drawSparkStar(c, 284, 66, 12, 0xfffff8e7);
