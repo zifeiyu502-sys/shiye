@@ -48,11 +48,14 @@ class UiProbe {
         Note(String anchor, String content) { this.anchor = anchor; this.content = content; }
     }
 
-    private static final Pattern BLOCK = Pattern.compile(
-        "验证码登录|滑动验证|安全验证|完成验证|操作过于频繁|操作频繁|访问异常|账号异常|风险提示|"
-        + "网络异常，请|登录后(?:即可|可|继续)|手机号登录|登录小红书|验证你的身份|同意并登录|一键登录|"
-        + "拼图验证|解除限制|账号存在风险|登录已失效|访问受限|请先登录|去登录|请完成下列验证|"
-        + "验证码已发送|拖动滑块|系统繁忙|已被禁言|今日(?:点赞|关注|评论)已达");
+    // 仅针对必须人工接管的账号登录/滑块风控
+    private static final Pattern HARD_BLOCK = Pattern.compile(
+        "验证码登录|滑动验证|安全验证|完成验证|拼图验证|拖动滑块|验证你的身份|"
+        + "手机号登录|登录小红书|同意并登录|一键登录|账号存在风险|登录已失效|请先登录|去登录|请完成下列验证");
+
+    // 临时频控提示（可自动退避等待，无需直接销毁任务）
+    private static final Pattern TEMP_LIMIT = Pattern.compile(
+        "操作过于频繁|操作频繁|访问异常|网络异常，请|系统繁忙|已被禁言|今日(?:点赞|关注|评论)已达");
 
     private static final Pattern PROMO = Pattern.compile(
         "广告|推广|正在直播|直播中|进直播间|领券|去购买|立即购买|立即下载|安装应用|进店|去逛逛|立即抢购");
@@ -75,33 +78,70 @@ class UiProbe {
 
     static String norm(String text) { return CLEAN.matcher(text).replaceAll(""); }
 
-    boolean blocked() {
+    boolean hardBlocked() {
         for (Node n : nodes) {
             if (!n.visible) continue;
-            if (BLOCK.matcher(n.all()).find() || n.matches("登录|注册/登录|身份验证|重新登录|验证|重试登录|环境异常|请求异常|申诉")) return true;
+            if (HARD_BLOCK.matcher(n.all()).find() || n.matches("登录|注册/登录|身份验证|重新登录|重试登录|申诉")) return true;
         }
         return false;
     }
 
-    /** 识别可自动关闭的干扰弹窗（青少年模式、版本更新、活动推广等），避免流程卡死 */
+    boolean tempLimited() {
+        for (Node n : nodes) {
+            if (!n.visible) continue;
+            if (TEMP_LIMIT.matcher(n.all()).find()) return true;
+        }
+        return false;
+    }
+
+    /** 全方位识别并关闭小红书各类干扰弹窗（青少年模式、更新、权限引导、通讯录、红包、兴趣选择、浮窗等） */
     int dismissPopup() {
+        // 1. 优先匹配带有明确关闭/拒绝文案的按钮（即使没有特定标题也能识别）
+        for (int i = 0; i < nodes.size(); i++) {
+            Node n = nodes.get(i);
+            if (!n.visible || !n.enabled) continue;
+            if (n.matches("(?:我知道了|知道了|暂不开启|以后再说|残忍拒绝|暂不升级|暂不使用|残忍离开|下次再说|先逛逛|暂不绑定|暂不关联|跳过|关闭弹窗|关闭广告)(?:[,， ]*按钮)?")) {
+                int target = clickable(i, 650, 220);
+                if (target >= 0) return target;
+            }
+        }
+
+        // 2. 检测弹窗特征词，再匹配通用「取消/关闭/×」按钮（避免误点正常页面内的取消按钮）
         boolean hasDialogHint = false;
         for (Node n : nodes) {
             if (!n.visible) continue;
-            if (n.matches(".*(?:青少年模式|未成年人模式|立即升级|发现新版本|开启通知|打开推送|领红包|新人福利|开启定位|个性化推荐).*")) {
+            if (n.matches(".*(?:青少年模式|未成年人模式|立即升级|发现新版本|开启通知|打开推送|领红包|新人福利|开启定位|个性化推荐|通讯录|可能认识的人|发现好友|选择你感兴趣|开启悬浮窗|快捷方式|添加到桌面|专属优惠|限时福利|评价小红书|喜欢小红书吗).*")) {
                 hasDialogHint = true;
                 break;
             }
         }
-        if (!hasDialogHint) return -1;
-        for (int i = 0; i < nodes.size(); i++) {
-            Node n = nodes.get(i);
-            if (!n.visible || !n.enabled) continue;
-            if (n.matches("(?:我知道了|知道了|暂不开启|以后再说|残忍拒绝|暂不升级|取消|跳过|关闭)(?:[,， ]*按钮)?")) {
-                int target = clickable(i, 600, 200);
-                if (target >= 0) return target;
+
+        if (hasDialogHint) {
+            for (int i = 0; i < nodes.size(); i++) {
+                Node n = nodes.get(i);
+                if (!n.visible || !n.enabled) continue;
+                if (n.matches("(?:取消|关闭|跳过|不了|不用了|忽略|close|Close|×|✕)(?:[,， ]*按钮)?")
+                        || (n.id.matches(".*(?:close|cancel|dismiss|skip).*") && n.w() < 220 && n.h() < 220)) {
+                    int target = clickable(i, 600, 200);
+                    if (target >= 0) return target;
+                }
             }
         }
+
+        // 3. 识别页面中明显的弹窗关闭图标（id 包含 close/dismiss 且位于非详情页顶部返回区之外）
+        if (!detail() && !inEditor()) {
+            for (int i = 0; i < nodes.size(); i++) {
+                Node n = nodes.get(i);
+                if (!n.visible || !n.enabled) continue;
+                if ((n.id.matches(".*(?:iv_close|btn_close|dialog_close|popup_close|close_btn).*")
+                        || n.matches("关闭(?:弹窗|广告|浮窗)?(?:[,， ]*按钮)?"))
+                        && n.w() < 180 && n.h() < 180 && n.y() > 120) {
+                    int target = clickable(i, 220, 220);
+                    if (target >= 0) return target;
+                }
+            }
+        }
+
         return -1;
     }
 
@@ -157,6 +197,36 @@ class UiProbe {
             }
         }
         return false;
+    }
+
+    /** 查找底部导航栏「首页」按钮（用于从其他一级 Tab 切回首页） */
+    int homeNavTab() {
+        for (int i = 0; i < nodes.size(); i++) {
+            Node n = nodes.get(i);
+            if (n.visible && n.enabled && n.y() > 820 && n.x() < 260
+                    && n.matches("(?:(?:已|未)?选中[,， ]*)?首页" + TAIL)) {
+                int target = clickable(i, 280, 180);
+                if (target >= 0) return target;
+            }
+        }
+        return -1;
+    }
+
+    /** 查找顶部「发现」或「推荐」Tab（用于切回双列推荐流） */
+    int recommendTab() {
+        int discoveryIdx = -1;
+        for (int i = 0; i < nodes.size(); i++) {
+            Node n = nodes.get(i);
+            if (!n.visible || !n.enabled || n.y() > 220) continue;
+            if (n.matches("(?:(?:已|未)?选中[,， ]*)?推荐" + TAIL)) {
+                int target = clickable(i, 280, 140);
+                if (target >= 0) return target;
+            }
+            if (n.matches("(?:(?:已|未)?选中[,， ]*)?发现" + TAIL)) {
+                discoveryIdx = clickable(i, 280, 140);
+            }
+        }
+        return discoveryIdx;
     }
 
     /** 判断是否处于搜索结果双列浏览页 */
