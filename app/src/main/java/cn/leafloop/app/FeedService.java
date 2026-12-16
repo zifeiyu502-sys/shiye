@@ -3,9 +3,6 @@ package cn.leafloop.app;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.app.KeyguardManager;
-import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
 import android.content.Intent;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
@@ -15,7 +12,6 @@ import android.util.TypedValue;
 import android.view.*;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -25,17 +21,15 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class FeedService extends AccessibilityService {
     public static volatile FeedService instance;
     private static final String PKG = "com.xingin.xhs";
-    private static final String CHANNEL_ID = "leafloop_keepalive";
-    private static final int NOTIF_ID = 10086;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Set<String> seen = new HashSet<>();
     private final Set<String> drafts = new HashSet<>();
     private Plan plan;
-    private int token, scrolls, skippedCount, recoveryCycle, outsideCount;
+    private int token, scrolls, skippedCount;
     private int notesSinceMicroRest, nextMicroRestThreshold;
     private int notesSinceWaveRest, nextWaveRestThreshold;
-    private long deadline, missingSince, lastActionAt, lastCommentAt;
+    private long deadline, lastActionAt, lastCommentAt;
     private boolean waiting, reviewing, paused, aiUnavailable, inCommentFlow, currentIsVideo;
     private String cardKey, anchor, draft;
     private Thread worker;
@@ -67,33 +61,6 @@ public final class FeedService extends AccessibilityService {
         super.onDestroy();
     }
 
-    private void startKeepAlive() {
-        try {
-            NotificationManager nm = getSystemService(NotificationManager.class);
-            if (nm != null && Build.VERSION.SDK_INT >= 26) {
-                NotificationChannel ch = new NotificationChannel(
-                        CHANNEL_ID, "拾页助手运行保活", NotificationManager.IMPORTANCE_LOW);
-                ch.setShowBadge(false);
-                nm.createNotificationChannel(ch);
-            }
-            Notification.Builder b = Build.VERSION.SDK_INT >= 26
-                    ? new Notification.Builder(this, CHANNEL_ID)
-                    : new Notification.Builder(this);
-            Notification notif = b.setContentTitle("拾页助手正在运行")
-                    .setContentText("正在执行拟人浏览任务，请保持后台运行")
-                    .setSmallIcon(android.R.drawable.ic_media_play)
-                    .setOngoing(true)
-                    .build();
-            startForeground(NOTIF_ID, notif);
-        } catch (Exception ignored) {}
-    }
-
-    private void stopKeepAlive() {
-        try {
-            stopForeground(true);
-        } catch (Exception ignored) {}
-    }
-
     public void begin() {
         if (plan != null || !RunState.running || RunState.plan == null) return;
         token++;
@@ -101,15 +68,14 @@ public final class FeedService extends AccessibilityService {
         seen.clear();
         drafts.clear();
         reviewing = paused = aiUnavailable = inCommentFlow = currentIsVideo = false;
-        scrolls = skippedCount = recoveryCycle = outsideCount = 0;
+        scrolls = skippedCount = 0;
         notesSinceMicroRest = notesSinceWaveRest = 0;
         nextMicroRestThreshold = ThreadLocalRandom.current().nextInt(6, 12);
         nextWaveRestThreshold = ThreadLocalRandom.current().nextInt(28, 42);
-        missingSince = lastCommentAt = 0;
+        lastCommentAt = 0;
         lastActionAt = now();
         waiting = true;
         deadline = now() + 30000;
-        startKeepAlive();
         try {
             attachBanner();
             report(plan.searchMode ? "等待进入小红书执行搜索：" + plan.searchQuery : "等待切入小红书推荐页");
@@ -128,7 +94,6 @@ public final class FeedService extends AccessibilityService {
         if (worker != null) worker.interrupt();
         worker = null;
         reviewing = paused = inCommentFlow = currentIsVideo = false;
-        stopKeepAlive();
         if (banner != null) {
             try { wm.removeViewImmediate(banner); } catch (RuntimeException ignored) {}
         }
@@ -166,7 +131,7 @@ public final class FeedService extends AccessibilityService {
         String extra = plan.hasIndustryFilter() ? "  ·  筛过 " + skippedCount : "";
         counterText.setText(String.format(Locale.CHINA,
                 "进度 %d/%d  ·  赞 %d  藏 %d  关 %d  评 %d%s",
-                RunState.viewed, plan.limit, RunState.liked, RunState.saved, RunState.followed, RunState.commented, extra));
+                RunState.viewed, plan.limit, RunState.liked, RunState.saved, RunState.followed, RunState.commentRequests, extra));
     }
 
     private boolean available() {
@@ -191,87 +156,15 @@ public final class FeedService extends AccessibilityService {
         AccessibilityNodeInfo active = getRootInActiveWindow();
         if (target(active)) return active;
         release(active);
-        if (Build.VERSION.SDK_INT >= 21) {
-            List<AccessibilityWindowInfo> windows = getWindows();
-            if (windows != null) {
-                AccessibilityNodeInfo best = null;
-                int bestLayer = -1;
-                for (AccessibilityWindowInfo w : windows) {
-                    if (w == null) continue;
-                    AccessibilityNodeInfo root = w.getRoot();
-                    if (target(root)) {
-                        if (w.getLayer() >= bestLayer) {
-                            release(best);
-                            best = root;
-                            bestLayer = w.getLayer();
-                        } else {
-                            release(root);
-                        }
-                    } else {
-                        release(root);
-                    }
-                }
-                if (best != null) return best;
-            }
-        }
         return null;
     }
 
-    private void bringXhsToFront() {
+    private boolean targetIsActive() {
+        AccessibilityNodeInfo active = getXhsRoot();
         try {
-            Intent open = getPackageManager().getLaunchIntentForPackage(PKG);
-            if (open != null) {
-                open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-                startActivity(open);
-            }
-        } catch (Exception ignored) {}
-    }
-
-    private boolean tryDismissSystemDialog() {
-        AccessibilityNodeInfo active = getRootInActiveWindow();
-        if (active == null) return false;
-        try {
-            String pkg = String.valueOf(active.getPackageName());
-            if (PKG.equals(pkg) || pkg.equals(getPackageName())) return false;
-            return clickDismissInTree(active, 0);
+            return active != null && !isLocked();
         } finally {
             release(active);
-        }
-    }
-
-    @SuppressWarnings("deprecation")
-    private boolean clickDismissInTree(AccessibilityNodeInfo node, int depth) {
-        if (node == null || depth > 25) return false;
-        try {
-            if (node.isVisibleToUser() && node.isEnabled()) {
-                String t = string(node.getText());
-                String d = string(node.getContentDescription());
-                String combined = (t + " " + d).trim();
-                if (combined.matches("(?:仅在使用中允许|允许|拒绝|禁止|不允许|取消|关闭|暂不开启|以后再说|我知道了|知道了|跳过)")) {
-                    AccessibilityNodeInfo cur = node;
-                    for (int i = 0; i < 4 && cur != null; i++) {
-                        if (cur.isClickable() && cur.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                            return true;
-                        }
-                        AccessibilityNodeInfo p = cur.getParent();
-                        if (cur != node) release(cur);
-                        cur = p;
-                    }
-                    if (cur != null && cur != node) release(cur);
-                }
-            }
-            int count = node.getChildCount();
-            for (int i = 0; i < count; i++) {
-                AccessibilityNodeInfo child = node.getChild(i);
-                if (child != null) {
-                    boolean clicked = clickDismissInTree(child, depth + 1);
-                    release(child);
-                    if (clicked) return true;
-                }
-            }
-            return false;
-        } catch (RuntimeException e) {
-            return false;
         }
     }
 
@@ -280,50 +173,34 @@ public final class FeedService extends AccessibilityService {
         if (n != null && Build.VERSION.SDK_INT < 33) n.recycle();
     }
 
+    private boolean backInTarget() {
+        return available() && targetIsActive() && performGlobalAction(GLOBAL_ACTION_BACK);
+    }
+
+    private static final String WINDOW_LEFT = "已离开小红书或有其他窗口遮挡，任务已停止";
+    private static final String CHECK_NEEDED = "遇到验证或登录提示，任务已停止，请手动处理";
+    private static final String RATE_LIMITED = "遇到平台频率限制，任务已停止";
+
     private final Runnable watch = new Runnable() {
         @Override public void run() {
             try {
                 if (!available()) return;
                 if (isLocked()) {
-                    lastActionAt = now();
-                    if (caption != null) caption.setText("设备已锁屏，解锁后自动继续…");
-                    main.postDelayed(this, 1500);
+                    stopRun("设备已锁屏，任务已停止");
                     return;
                 }
-                if (!paused && !reviewing) {
-                    AccessibilityNodeInfo root = getXhsRoot();
-                    try {
-                        if (root == null) {
-                            outsideCount++;
-                            if (missingSince == 0) missingSince = now();
-
-                            if (!waiting) {
-                                if (tryDismissSystemDialog()) {
-                                    report("已自动处理外部弹窗，返回小红书");
-                                } else if (outsideCount == 2 || outsideCount == 4) {
-                                    report("检测到外部弹窗/页面离开，尝试返回 (" + outsideCount + ")");
-                                    performGlobalAction(GLOBAL_ACTION_BACK);
-                                } else if (outsideCount >= 5) {
-                                    report("正在自动拉起小红书恢复运行…");
-                                    bringXhsToFront();
-                                    outsideCount = 0;
-                                    missingSince = now();
-                                }
-                            }
-                        } else {
-                            outsideCount = 0;
-                            missingSince = 0;
-                            if (!waiting && worker == null && !inCommentFlow && now() - lastActionAt > 40000) {
-                                recoverToFeed("检测到界面停滞，自动执行返回自愈");
-                            }
-                        }
-                    } finally {
-                        release(root);
-                    }
+                if (!waiting && !targetIsActive()) {
+                    stopRun(WINDOW_LEFT);
+                    return;
+                }
+                if (!waiting && !paused && !reviewing && worker == null && !inCommentFlow
+                        && now() - lastActionAt > Math.max(40000L, plan.maxSeconds * 1000L + 15000L)) {
+                    stopRun("页面长时间无响应，任务已停止");
+                    return;
                 }
                 main.postDelayed(this, 1000);
             } catch (RuntimeException e) {
-                main.postDelayed(this, 1500);
+                stopRun("无法核实当前窗口，任务已停止");
             }
         }
     };
@@ -336,109 +213,53 @@ public final class FeedService extends AccessibilityService {
             if (token != expected) return;
             try {
                 if (!available()) return;
-                if (paused || isLocked()) {
-                    lastActionAt = now();
-                    after(800, step);
+                if (isLocked()) {
+                    stopRun("设备已锁屏，任务已停止");
                     return;
                 }
                 if (waiting && now() >= deadline) {
-                    report("正在自动拉起小红书进入目标页…");
-                    bringXhsToFront();
-                    deadline = now() + 15000;
-                    after(1200, step);
+                    stopRun("未能进入目标页面，任务已停止");
+                    return;
+                }
+                if (paused) {
+                    after(800, step);
                     return;
                 }
                 AccessibilityNodeInfo root = getXhsRoot();
                 if (root == null) {
-                    if (waiting || inCommentFlow) {
-                        after(450, step);
-                    } else if (now() - missingSince > 2500) {
-                        recoverToFeed("页面被遮挡或切出，正在自动恢复");
-                    } else {
-                        after(450, step);
-                    }
+                    if (waiting) after(450, step);
+                    else stopRun(WINDOW_LEFT);
                     return;
                 }
                 try (Frame frame = new Frame()) {
                     frame.capture(root);
                     if (frame.hardBlocked()) {
-                        if (recoveryCycle < 3) {
-                            recoverToFeed("检测到验证/登录弹窗，尝试返回绕过");
-                        } else {
-                            if (!paused) {
-                                togglePause();
-                                report("需人工完成安全验证，处理后点「继续」");
-                            }
-                            after(1500, step);
-                        }
-                        return;
+                        stopRun(CHECK_NEEDED);
+                    } else if (frame.tempLimited()) {
+                        stopRun(RATE_LIMITED);
+                    } else if (frame.dismissPopup() >= 0) {
+                        stopRun("检测到弹窗，任务已停止，请手动处理");
+                    } else {
+                        step.accept(frame);
                     }
-                    if (frame.tempLimited()) {
-                        report("触发官方频率提示，进入 35 秒静默避让…");
-                        lastActionAt = now() + 35000;
-                        after(35000, f2 -> recoverToFeed("频控避让恢复"));
-                        return;
-                    }
-                    int popupClose = frame.dismissPopup();
-                    if (popupClose >= 0) {
-                        frame.humanTap(popupClose);
-                        report("已自动关闭干扰弹窗");
-                        after(gaussianDelay(1050, 240), step);
-                        return;
-                    }
-                    step.accept(frame);
                 }
             } catch (RuntimeException e) {
-                recoverToFeed("节点解析波动，自动恢复中");
+                stopRun("无法核实页面状态，任务已停止");
             }
         }, ms);
     }
 
-    private void recoverToFeed(String reason) {
-        inCommentFlow = false;
-        currentIsVideo = false;
-        draft = null;
-        recoveryCycle++;
-        report(reason + " · 第" + recoveryCycle + "次自愈");
-
-        int stage = recoveryCycle % 5;
-        if (stage == 1 || stage == 2) {
-            performGlobalAction(GLOBAL_ACTION_BACK);
-        } else if (stage == 3) {
-            performGlobalAction(GLOBAL_ACTION_BACK);
-            main.postDelayed(() -> performGlobalAction(GLOBAL_ACTION_BACK), gaussianDelay(480, 110));
-        } else if (stage == 4) {
-            tapSafeEdge();
-            main.postDelayed(() -> performGlobalAction(GLOBAL_ACTION_BACK), gaussianDelay(500, 110));
-        } else {
-            bringXhsToFront();
-        }
-
-        deadline = now() + 7500;
-        after(gaussianDelay(1450, 280), this::awaitFeed);
-    }
-
-    private void tapSafeEdge() {
-        DisplayMetrics metrics = getResources().getDisplayMetrics();
-        ThreadLocalRandom rnd = ThreadLocalRandom.current();
-        float x = metrics.widthPixels * (0.42f + rnd.nextFloat() * 0.16f);
-        float y = metrics.heightPixels * (0.11f + rnd.nextFloat() * 0.03f);
-        Path p = new Path();
-        p.moveTo(x, y);
-        GestureDescription g = new GestureDescription.Builder()
-                .addStroke(new GestureDescription.StrokeDescription(p, 0, rnd.nextLong(55, 105))).build();
-        dispatchGesture(g, null, null);
+    private void stopForPageChange(String reason) {
+        stopRun(reason + "，任务已停止");
     }
 
     private void awaitFeed(Frame f) {
         if (f.inEditor()) {
-            performGlobalAction(GLOBAL_ACTION_BACK);
-            after(gaussianDelay(950, 200), this::awaitFeed);
+            stopRun("检测到评论输入框已打开，任务已停止，未改动原草稿");
             return;
         }
 
         if (f.activeFeed(plan.searchMode)) {
-            recoveryCycle = 0;
             if (waiting) {
                 waiting = false;
                 report(plan.searchMode
@@ -484,7 +305,7 @@ public final class FeedService extends AccessibilityService {
         }
 
         if (now() >= deadline) {
-            recoverToFeed(plan.searchMode ? "未回到搜索结果页，继续自动恢复" : "未回到推荐页，继续自动恢复");
+            stopForPageChange(plan.searchMode ? "未回到搜索结果页" : "未回到推荐页");
         } else {
             int backIdx = f.back();
             if (backIdx >= 0 && now() > deadline - 2500) {
@@ -530,7 +351,7 @@ public final class FeedService extends AccessibilityService {
             return;
         }
         if (!f.activeFeed(plan.searchMode)) {
-            recoverToFeed(plan.searchMode ? "当前不在搜索结果页，自动返回" : "当前不在推荐双列页，自动返回");
+            stopForPageChange(plan.searchMode ? "当前不在搜索结果页" : "当前不在推荐双列页");
             return;
         }
 
@@ -599,7 +420,7 @@ public final class FeedService extends AccessibilityService {
                         return;
                     }
                 }
-                recoverToFeed("刷新页面获取新笔记");
+                stopForPageChange("未获取到新笔记");
                 return;
             }
             if (screenSkipped > 0) {
@@ -613,7 +434,7 @@ public final class FeedService extends AccessibilityService {
                 moved = scroller >= 0 && f.act(scroller, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null);
             }
             if (!moved) {
-                recoverToFeed("滑动未响应，尝试返回恢复");
+                stopForPageChange("滑动未响应");
                 return;
             }
             after(gaussianDelay(2100, 480), this::choose);
@@ -679,11 +500,10 @@ public final class FeedService extends AccessibilityService {
             if (now() < deadline) {
                 after(500, this::opened);
             } else {
-                recoverToFeed("未识别到笔记详情，返回双列流");
+                stopForPageChange("未识别到笔记详情");
             }
             return;
         }
-        recoveryCycle = 0;
         notesSinceMicroRest++;
         notesSinceWaveRest++;
         UiProbe.Note note = f.note(cardKey);
@@ -758,11 +578,11 @@ public final class FeedService extends AccessibilityService {
     private boolean checkDetail(Frame f) {
         if (f.inEditor()) return false;
         if (!f.detail()) {
-            recoverToFeed("详情页状态偏移，自动返回双列流");
+            stopForPageChange("详情页状态变化");
             return false;
         }
         if (anchor != null && !f.sameNote(anchor)) {
-            recoverToFeed("笔记内容已切换，返回双列流");
+            stopForPageChange("笔记内容已切换");
             return false;
         }
         return true;
@@ -861,7 +681,7 @@ public final class FeedService extends AccessibilityService {
         if (!checkDetail(f)) return;
         boolean commentCoolDown = (now() - lastCommentAt) < 12000;
         int maxSafeComments = Math.max(30, plan.limit / 4);
-        if (aiUnavailable || commentCoolDown || RunState.commented >= maxSafeComments || !Plan.hit(plan.comment)) {
+        if (aiUnavailable || commentCoolDown || RunState.commentRequests >= maxSafeComments || !Plan.hit(plan.comment)) {
             // 不评论时也停留片刻再返回，避免刚点完赞就秒退
             after(gaussianDelay(850, 230), this::leave);
             return;
@@ -879,7 +699,7 @@ public final class FeedService extends AccessibilityService {
         final int expected = token;
         final Plan p = plan;
         lastActionAt = now() + 25000;
-        report("DeepSeek 正在阅读并拟写评论…");
+        report("模型正在生成评论…");
         worker = new Thread(() -> {
             String result = "";
             String errMsg = "";
@@ -994,7 +814,7 @@ public final class FeedService extends AccessibilityService {
                 inCommentFlow = false;
                 report("评论输入框未弹出，跳过评论");
                 if (f.commentDrawerOpen() || !f.detail()) {
-                    performGlobalAction(GLOBAL_ACTION_BACK);
+                    backInTarget();
                     after(950, this::leave);
                 } else {
                     leave(f);
@@ -1003,11 +823,8 @@ public final class FeedService extends AccessibilityService {
             return;
         }
         UiProbe.Node editor = f.nodes.get(index);
-        if (!editor.text.isEmpty() && !editor.showingHint) {
-            inCommentFlow = false;
-            report("检测到已有草稿，跳过以免覆盖");
-            performGlobalAction(GLOBAL_ACTION_BACK);
-            after(850, this::leave);
+        if (!RunSafety.draftUnchanged(editor.text, editor.showingHint, "")) {
+            stopRun("检测到已有草稿，任务已停止，未改动原草稿");
             return;
         }
         if (!editor.focused) {
@@ -1017,7 +834,7 @@ public final class FeedService extends AccessibilityService {
         List<String> chunks = buildTypingChunks(draft);
         if (chunks.isEmpty()) {
             inCommentFlow = false;
-            performGlobalAction(GLOBAL_ACTION_BACK);
+            backInTarget();
             after(800, this::leave);
             return;
         }
@@ -1034,13 +851,19 @@ public final class FeedService extends AccessibilityService {
             after(800, this::leave);
             return;
         }
+        UiProbe.Node editor = f.nodes.get(index);
+        String expectedText = stepIdx == 0 ? "" : chunks.get(stepIdx - 1);
+        if (!RunSafety.draftUnchanged(editor.text, editor.showingHint, expectedText)) {
+            stopRun("检测到草稿已变化，任务已停止，未发送");
+            return;
+        }
         String partial = chunks.get(stepIdx);
         Bundle val = new Bundle();
         val.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, partial);
         if (!f.act(index, AccessibilityNodeInfo.ACTION_SET_TEXT, val)) {
             inCommentFlow = false;
             report("评论输入未成功，已跳过");
-            performGlobalAction(GLOBAL_ACTION_BACK);
+            backInTarget();
             after(850, this::leave);
             return;
         }
@@ -1065,74 +888,35 @@ public final class FeedService extends AccessibilityService {
         int index = f.editor();
         int sendIdx = f.send();
         if (index < 0 || sendIdx < 0) {
-            inCommentFlow = false;
-            report("发送按钮未就绪，跳过评论");
-            performGlobalAction(GLOBAL_ACTION_BACK);
-            after(850, this::leave);
+            stopRun("评论界面已变化，任务已停止，未发送");
             return;
         }
-        String currentText = f.nodes.get(index).text;
-        if (!draft.equals(currentText) || f.nodes.get(index).showingHint) {
-            Bundle value = new Bundle();
-            value.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, draft);
-            f.act(index, AccessibilityNodeInfo.ACTION_SET_TEXT, value);
-            after(gaussianDelay(900, 200), retryFrame -> {
-                int s2 = retryFrame.send();
-                if (s2 >= 0 && retryFrame.humanTap(s2)) {
-                    report("已点击发送，等待评论上屏");
-                    deadline = now() + 5000;
-                    after(1300, this::submitted);
-                } else {
-                    inCommentFlow = false;
-                    report("评论发送异常，返回继续浏览");
-                    performGlobalAction(GLOBAL_ACTION_BACK);
-                    after(850, this::leave);
-                }
-            });
+        UiProbe.Node editor = f.nodes.get(index);
+        if (draft == null || draft.isEmpty()
+                || !RunSafety.draftUnchanged(editor.text, editor.showingHint, draft)) {
+            stopRun("检测到草稿已变化，任务已停止，未发送");
             return;
         }
         if (!f.humanTap(sendIdx)) {
-            inCommentFlow = false;
-            report("发送点击未生效，跳过评论");
-            performGlobalAction(GLOBAL_ACTION_BACK);
-            after(850, this::leave);
+            stopRun("发送点击未生效，结果未确认，任务已停止");
             return;
         }
-        report("已点击发送，等待评论完成");
+        RunState.commentRequests++;
+        lastCommentAt = now();
+        report("已触发发送请求，发布结果未确认");
         deadline = now() + 5000;
         after(1300, this::submitted);
     }
 
     private void submitted(Frame f) {
-        if (f.inEditor()) {
-            if (now() < deadline) {
-                performGlobalAction(GLOBAL_ACTION_BACK);
-                after(850, this::submitted);
-            } else {
-                inCommentFlow = false;
-                RunState.commented++;
-                lastCommentAt = now();
-                report("评论已提交，收起输入框");
-                performGlobalAction(GLOBAL_ACTION_BACK);
-                after(gaussianDelay(1200, 260), this::leave);
-            }
-            return;
-        }
-        if (f.send() < 0 && (f.detail() || f.prompt() >= 0)) {
+        if (!f.inEditor() && f.send() < 0 && (f.detail() || f.prompt() >= 0)) {
             inCommentFlow = false;
-            RunState.commented++;
-            lastCommentAt = now();
-            report("评论发布成功，稍作停留后返回");
-            // 发完评论看一眼自己发出的内容（1.1~2.0秒）再离开
-            after(gaussianDelay(1450, 320), this::leave);
+            report("评论输入框已关闭，发布结果未确认");
+            after(1250, this::leave);
         } else if (now() < deadline) {
             after(550, this::submitted);
         } else {
-            inCommentFlow = false;
-            RunState.commented++;
-            lastCommentAt = now();
-            report("已提交评论，返回继续");
-            after(gaussianDelay(1100, 250), this::leave);
+            stopRun("评论发布结果未确认，任务已停止，未重试");
         }
     }
 
@@ -1151,7 +935,7 @@ public final class FeedService extends AccessibilityService {
             left = f.humanTap(backIdx);
         }
         if (!left) {
-            performGlobalAction(GLOBAL_ACTION_BACK);
+            backInTarget();
         }
         deadline = now() + 6500;
         after(gaussianDelay(1250, 280), this::awaitFeed);
@@ -1211,14 +995,14 @@ public final class FeedService extends AccessibilityService {
         }
 
         boolean act(int index, int action, Bundle args) {
-            if (index < 0 || index >= raw.size() || !available()) return false;
+            if (index < 0 || index >= raw.size() || !available() || !targetIsActive()) return false;
             AccessibilityNodeInfo item = raw.get(index);
             if (!item.refresh() || !target(item) || !item.isVisibleToUser() || !item.isEnabled()) return false;
             return item.performAction(action, args);
         }
 
         boolean humanTap(int index) {
-            if (index < 0 || index >= raw.size() || index >= nodes.size() || !available()) return false;
+            if (index < 0 || index >= raw.size() || index >= nodes.size() || !available() || !targetIsActive()) return false;
             AccessibilityNodeInfo item = raw.get(index);
             if (!item.refresh() || !target(item) || !item.isVisibleToUser() || !item.isEnabled()) return false;
 
@@ -1250,7 +1034,7 @@ public final class FeedService extends AccessibilityService {
             GestureDescription gesture = new GestureDescription.Builder()
                     .addStroke(new GestureDescription.StrokeDescription(path, 0, holdMs))
                     .build();
-            boolean dispatched = dispatchGesture(gesture, null, null);
+            boolean dispatched = targetIsActive() && dispatchGesture(gesture, null, null);
             return dispatched || act(index, AccessibilityNodeInfo.ACTION_CLICK, null);
         }
 
@@ -1271,7 +1055,7 @@ public final class FeedService extends AccessibilityService {
 
             GestureDescription gesture = new GestureDescription.Builder()
                     .addStroke(new GestureDescription.StrokeDescription(motion, 0, duration)).build();
-            return dispatchGesture(gesture, null, null);
+            return targetIsActive() && dispatchGesture(gesture, null, null);
         }
 
         void swipeDetailNatural(boolean scrollBackUp) {
@@ -1294,7 +1078,7 @@ public final class FeedService extends AccessibilityService {
             motion.quadTo((startX + endX) * 0.5f + 14f, (startY + endY) * 0.5f, endX, endY);
             GestureDescription gesture = new GestureDescription.Builder()
                     .addStroke(new GestureDescription.StrokeDescription(motion, 0, rnd.nextLong(370, 580))).build();
-            dispatchGesture(gesture, null, null);
+            if (targetIsActive()) dispatchGesture(gesture, null, null);
         }
 
         void swipeCarouselLeft(CarouselInfo carousel) {
@@ -1317,7 +1101,7 @@ public final class FeedService extends AccessibilityService {
             motion.quadTo((startX + endX) * 0.5f, startY - 12f, endX, endY);
             GestureDescription gesture = new GestureDescription.Builder()
                     .addStroke(new GestureDescription.StrokeDescription(motion, 0, rnd.nextLong(310, 470))).build();
-            dispatchGesture(gesture, null, null);
+            if (targetIsActive()) dispatchGesture(gesture, null, null);
         }
 
         @Override public void close() {
@@ -1368,7 +1152,7 @@ public final class FeedService extends AccessibilityService {
             pauseBtn.setBackground(bg(paused ? 0xFF2EA07A : 0x26FFFFFF, 10, 0x33FFFFFF, 1));
         }
         if (subStatus != null) {
-            subStatus.setText(paused ? "PAUSED" : "STEALTH");
+            subStatus.setText(paused ? "已暂停" : "运行中");
             subStatus.setTextColor(paused ? 0xFFF7CA63 : 0xFF5EEAD4);
         }
         report(paused ? "已暂停任务（点击继续恢复）" : "已恢复自动运行");
@@ -1399,7 +1183,7 @@ public final class FeedService extends AccessibilityService {
         TextView brand = label("拾页助手", 0xFFE2F5EE, 12.5f, true);
         topBar.addView(brand);
 
-        subStatus = label("STEALTH", 0xFF5EEAD4, 10f, true);
+        subStatus = label("运行中", 0xFF5EEAD4, 10f, true);
         subStatus.setPadding(dp(6), dp(2), dp(6), dp(2));
         subStatus.setBackground(bg(0x2234D399, 6, 0, 0));
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(-2, -2);

@@ -2,8 +2,13 @@ name: Build Android APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, my, 'review/**' ]
+  pull_request:
+    branches: [ main, master, my ]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -17,6 +22,14 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
+
+      - name: Run offline Java fixtures
+        run: |
+          src=app/src/main/java/cn/leafloop/app
+          mkdir -p check
+          javac -encoding UTF-8 -d check "$src/UiProbe.java" "$src/RunSafety.java" tests/ProbeFixture.java tests/RunSafetyFixture.java
+          java -cp check cn.leafloop.app.ProbeFixture
+          java -cp check cn.leafloop.app.RunSafetyFixture
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4

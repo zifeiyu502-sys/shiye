@@ -10,7 +10,7 @@ import java.util.Locale;
 final class RunState {
     static volatile boolean running;
     static volatile Plan plan;
-    static volatile int viewed, liked, saved, followed, commented;
+    static volatile int viewed, liked, saved, followed, commentRequests;
     static volatile String status = "";
     static volatile int revision;
     private static boolean restored;
@@ -27,7 +27,7 @@ final class RunState {
         liked = p.getInt("like", 0);
         saved = p.getInt("save", 0);
         followed = p.getInt("follow", 0);
-        commented = p.getInt("comment", 0);
+        commentRequests = p.getInt("commentRequests", 0);
         status = p.getString("status", "");
         if (p.getBoolean("busy", false)) finish(c, "上次任务被系统中断，已停止");
     }
@@ -36,7 +36,7 @@ final class RunState {
         if (running) return;
         restored = true;
         plan = p;
-        viewed = liked = saved = followed = commented = 0;
+        viewed = liked = saved = followed = commentRequests = 0;
         running = true;
         disk(c).edit().putInt("limit", p.limit).putString("history", "").apply();
         log(c, "开始浏览 " + p.limit + " 篇 · " + p.summary());
@@ -56,7 +56,7 @@ final class RunState {
         if (end > 0) history = history.substring(0, end);
         p.edit().putString("history", history).putString("status", status)
                 .putInt("view", viewed).putInt("like", liked).putInt("save", saved)
-                .putInt("follow", followed).putInt("comment", commented)
+                .putInt("follow", followed).putInt("commentRequests", commentRequests)
                 .putBoolean("busy", running).apply();
         revision++;
     }
@@ -70,7 +70,7 @@ final class RunState {
     static synchronized void clear(Context c) {
         if (running) return;
         disk(c).edit().clear().apply();
-        viewed = liked = saved = followed = commented = 0;
+        viewed = liked = saved = followed = commentRequests = 0;
         status = "";
         revision++;
     }

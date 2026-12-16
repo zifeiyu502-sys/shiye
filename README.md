@@ -12,8 +12,8 @@
 
 - MainActivity、Screen 和 Art 管理任务、模型设置、操作记录和原生矢量绘制。
 - Plan 在每次开始时固定参数。RunState 只保存最近任务的计数和操作描述。
-- FeedService 在主线程驱动前台页面循环，后台调用 AI。仅在用户主动启动后工作。UiProbe 识别小红书控件，具体文本和布局随版本变化。
-- Vault 使用 Android Keystore 提供的 AES/GCM 密钥，用接口地址作为附加认证数据。AiClient 实现 HTTPS Chat Completions 请求与文本筛选，默认 DeepSeek，项目内无可用的服务密钥。
+- FeedService 在主线程驱动前台页面循环，后台调用 AI。仅在用户主动启动并且目标应用位于前台时工作；锁屏、切出目标应用、权限弹窗、验证或频率限制会停止，由用户手动处理。UiProbe 识别小红书控件，具体文本和布局随版本变化。
+- Vault 使用 Android Keystore 提供的 AES/GCM 密钥，用接口地址作为附加认证数据。AiClient 实现 HTTPS Chat Completions 请求与文本筛选，默认 DeepSeek，项目内无可用的服务密钥。生成评论时，标题和正文片段会发送至用户配置的模型服务；开始前显示该服务域名。运行记录的「评请求」不代表成功发布。
 
 ## 离线测试
 
@@ -21,12 +21,11 @@
 
 ```powershell
 $src = "app/src/main/java/cn/leafloop/app"
-javac -encoding UTF-8 -d check "$src/UiProbe.java" tests/ProbeFixture.java
+javac -encoding UTF-8 -d check "$src/UiProbe.java" "$src/RunSafety.java" tests/ProbeFixture.java tests/RunSafetyFixture.java
 java -cp check cn.leafloop.app.ProbeFixture
+java -cp check cn.leafloop.app.RunSafetyFixture
 ```
 
 AiClientTest 与 AiClient 一起编译，编译和运行类路径均加入 com.vaadin.external.google:android-json:0.0.20131108.vaadin1，再运行 cn.leafloop.app.AiClientTest。它只在独立 JVM 中创建模拟的 HTTPS 请求。
 
-TestUI 和 TestFlow 使用 Robolectric 4.14.1、JUnit 4.13.2、Android 35 资源和原生图形模式。可将这两个文件放入 app/src/test/java/cn/leafloop/app 并添加对应 testImplementation 依赖，在 android.testOptions 中开启 unitTests.includeAndroidResources，分别运行。TestFlow 注册进程级模拟网络处理器，请单独运行。TestUI 会在测试进程工作目录写入 PNG。
-
-验证包括 19 项合成页面检查、61 项 AI 接口断言、UI 启动与导航、模拟服务的自动浏览及互动、超时停止和草稿保护。未在真机或真实账号下测试，未使用付费模型密钥。
+GitHub Actions 先运行上面两套纯 Java 离线测试，再构建 Android Debug APK。tests 中的 Robolectric 样例不是当前 CI 的通过项，其中 TestFlow 还依赖旧任务参数和旧交互流程，不能据此判断当前版本已通过端到端测试。未在真机或真实账号下测试。

@@ -322,7 +322,7 @@ public final class MainActivity extends Screen {
             hint(pad(row(body, stack()), 4, 0, 4, 0),
                     searchMode()
                             ? "搜索模式下，点击开始后会自动进入小红书搜索关键词并在结果页双列浏览。"
-                            : "支持异常弹窗自动关闭与卡死自动返回。打开小红书进入「发现 → 推荐」后点击开始即可。");
+                            : "仅在小红书处于前台时运行。遇到弹窗、验证或频率限制会停止。");
         } else {
             LinearLayout log = pad(line(), 13, 12, 13, 12);
             press(log, SOFT, 15, v -> go(2));
@@ -521,12 +521,12 @@ public final class MainActivity extends Screen {
                 .setMessage("1   支持「发现推荐页」与「关键词搜索」双模式浏览，可在主页「浏览入口与行业定向」中自由配置。\n\n"
                         + "2   开启「行业关键词识别」并填入关键词后，仅标题或卡片包含目标行业词的笔记才会点进阅读互动，其余自动滑动跳过。\n\n"
                         + "3   回到拾页，点击右上角开启无障碍服务（拾页 · 推荐浏览），支持单次最高 1000 篇连续拟人浏览与 DeepSeek 智能评论。\n\n"
-                        + "4   运行期间遇到弹窗会自动关闭，遇到卡死或加载异常会自动返回当前双列流继续运行，无需人工盯守。")
+                        + "4   运行期间遇到弹窗、验证、频率限制、锁屏或离开小红书会停止，请手动处理后重新开始。")
                 .setNegativeButton("关闭", null).setPositiveButton("无障碍设置", (d, i) -> access()).show();
     }
 
     private void access() {
-        ask("无障碍服务", "在系统设置中选择「拾页 · 推荐浏览」并开启。服务仅在你点击开始任务后自动浏览小红书，通过屏幕悬浮窗可随时暂停或停止。", "前往设置", () -> {
+        ask("无障碍服务", "在系统设置中选择「拾页 · 推荐浏览」并开启。服务只在你发起任务且小红书位于前台时操作，可用悬浮窗暂停或停止。", "前往设置", () -> {
             try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
             catch (Exception e) { say("请手动打开系统设置中的无障碍服务"); }
         });
@@ -554,10 +554,11 @@ public final class MainActivity extends Screen {
         String msg = "模式：" + p.modeSummary() + "\n"
                 + "共 " + p.limit + " 篇，每篇随机停留 " + p.minSeconds + "–" + p.maxSeconds + " 秒。\n" + p.summary() + "\n\n"
                 + (p.hasIndustryFilter() ? "行业过滤词：" + p.rawKeywords + "（仅匹配命中笔记进入）。\n\n" : "")
-                + (p.comment > 0 ? "评论模式：" + (p.autoSend ? "DeepSeek 生成后自动发送（全自动无人值守）" : "悬浮窗逐条确认后发送") + "。\n\n" : "")
+                + (p.comment > 0 ? "评论模式：" + (p.autoSend ? "模型生成后自动请求发送" : "悬浮窗逐条确认后发送") + "。\n"
+                    + "用于生成评论的笔记标题和正文片段将发往：" + java.net.URI.create(p.baseUrl).getHost() + "。\n\n" : "")
                 + (p.searchMode
                 ? "点击开始后将自动进入小红书搜索「" + p.searchQuery + "」并在结果页双列浏览。"
-                : "请在 30 秒内切到小红书推荐双列页。全程支持异常自动返回恢复。");
+                : "请在 30 秒内切到小红书推荐双列页。离开小红书或遇到验证会停止。");
         ask("确认开始养号任务", msg, "打开小红书并开始", () -> {
             FeedService service = FeedService.instance;
             if (service == null) { access(); return; }
@@ -651,13 +652,13 @@ public final class MainActivity extends Screen {
         gap(box, 13);
         row(box, button("保存模型设置", GREEN, WHITE, v -> saveAi()));
         gap(box, 10);
-        hint(box, "密钥使用 Android Keystore 硬件加密保存于本机。");
+        hint(box, "密钥使用 Android Keystore 加密保存于本机。生成时，所选笔记的标题和正文片段会发送给你配置的 API 服务。");
 
         gap(body, 14);
         LinearLayout demo = card(body);
         section(demo, "接口测试（试写一条）");
         gap(demo, 6);
-        hint(demo, "使用上方配置直接测试 DeepSeek 生成效果。");
+        hint(demo, "测试会将你粘贴的文字发送给上方配置的 API 服务，请勿粘贴隐私信息。");
         gap(demo, 12);
         sample = field(demo, "粘贴一篇笔记的标题和正文", sampleText, false, true);
         sample.setMaxLines(6);
@@ -746,8 +747,8 @@ public final class MainActivity extends Screen {
         if (n > 0) add(title, label("计划 " + n + " 篇", 13, MUTED), AUTO, AUTO);
         gap(panel, 20);
         LinearLayout numbers = row(panel, line());
-        String[] labels = {"浏览", "点赞", "收藏", "关注", "评论"};
-        int[] counts = {RunState.viewed, RunState.liked, RunState.saved, RunState.followed, RunState.commented};
+        String[] labels = {"浏览", "点赞", "收藏", "关注", "评请求"};
+        int[] counts = {RunState.viewed, RunState.liked, RunState.saved, RunState.followed, RunState.commentRequests};
         for (int i = 0; i < 5; i++) {
             LinearLayout group = add(numbers, stack(), 0, AUTO, 1);
             group.setGravity(Gravity.CENTER);
@@ -758,7 +759,7 @@ public final class MainActivity extends Screen {
         gap(panel, 17);
         rule(panel);
         gap(panel, 12);
-        hint(panel, "计数依据页面实时状态反馈，支持断线恢复与异常自动返回。");
+        hint(panel, "「评请求」只统计已触发的发送请求，不代表评论已发布。");
         if (busy) {
             gap(body, 12);
             row(body, action("停止任务", "stop", RED, this::stop));
