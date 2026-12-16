@@ -777,7 +777,7 @@ public final class MainActivity extends Screen {
                         + " 篇，页面异常跳过 " + RunState.pageSkips + " 篇。\n点赞 "
                         + RunState.liked + "，收藏 " + RunState.saved + "，关注 " + RunState.followed
                         + "，评论发送请求 " + RunState.commentRequests + "（不代表发布成功）。";
-                getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("星火任务摘要", snapshot));
+                getSystemService(android.content.ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("星火任务摘要", snapshot));
                 say("已复制进度摘要");
             }));
         }
