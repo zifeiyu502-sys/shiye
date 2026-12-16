@@ -177,6 +177,10 @@ public final class MainActivity extends Screen {
     private int max() { return config.getInt("max", 16); }
     private boolean random() { return config.getBoolean("random", true); }
     private boolean auto() { return config.getBoolean("auto", true); }
+    private boolean searchMode() { return config.getBoolean("search_mode", false); }
+    private String searchQuery() { return config.getString("search_query", ""); }
+    private boolean filterEnabled() { return config.getBoolean("filter_enabled", false); }
+    private String industryKeywords() { return config.getString("industry_keywords", ""); }
 
     private int rate(String key) {
         if (!random()) return 0;
@@ -191,8 +195,9 @@ public final class MainActivity extends Screen {
     private String value(EditText e) { return e.getText().toString().trim(); }
 
     private Plan plan(String key) {
+        String activeKw = filterEnabled() ? industryKeywords() : "";
         return new Plan(count(), min(), max(), rate("like"), rate("save"), rate("follow"), rate("comment"),
-                auto(), url(), key, model(), style());
+                auto(), searchMode(), searchQuery(), activeKw, url(), key, model(), style());
     }
 
     private void home() {
@@ -203,7 +208,11 @@ public final class MainActivity extends Screen {
         LinearLayout copy = pad(stack(), 21, 14, 8, 14);
         copy.setGravity(Gravity.CENTER_VERTICAL);
         hero.addView(copy, new FrameLayout.LayoutParams(MATCH, MATCH));
-        add(copy, label("小红书  /  推荐页", 13, 0xffddf3e5, true), AUTO, AUTO);
+
+        String topTag = searchMode() && !searchQuery().isEmpty()
+                ? "小红书  /  搜索「" + searchQuery() + "」"
+                : "小红书  /  推荐页";
+        add(copy, label(topTag, 13, 0xffddf3e5, true), AUTO, AUTO);
         gap(copy, 6);
         LinearLayout number = row(copy, line());
         number.setGravity(Gravity.BOTTOM);
@@ -212,7 +221,8 @@ public final class MainActivity extends Screen {
         gap(number, 6);
         add(number, pad(label("篇（上限 1000）", 15, 0xffddf3e5, true), 0, 0, 0, 6), AUTO, AUTO);
         gap(copy, 8);
-        add(copy, label("每篇停留   " + min() + (min() == max() ? "" : "–" + max()) + " 秒", 14, WHITE), AUTO, AUTO);
+        String filterBadge = filterEnabled() && !industryKeywords().isEmpty() ? "  ·  行业定向过滤中" : "";
+        add(copy, label("每篇停留   " + min() + (min() == max() ? "" : "–" + max()) + " 秒" + filterBadge, 14, WHITE), AUTO, AUTO);
 
         TextView edit = pad(label("调整计划", 12, WHITE, true), 11, 7, 11, 7);
         press(edit, 0x4406302a, 14, v -> editPlan());
@@ -221,6 +231,56 @@ public final class MainActivity extends Screen {
         hero.addView(edit, ep);
         hero.setOnClickListener(v -> editPlan());
         hero.setContentDescription("调整浏览篇数和停留时间");
+
+        // 浏览模式与行业关键词过滤卡片
+        gap(body, 14);
+        LinearLayout scopeCard = card(body);
+        LinearLayout scopeTitle = section(scopeCard, "浏览入口与行业定向");
+        TextView scopeEdit = pad(label("设置关键词", 13, GREEN, true), 9, 5, 7, 5);
+        press(scopeEdit, SOFT, 10, v -> editScope());
+        add(scopeTitle, scopeEdit, AUTO, AUTO);
+        gap(scopeCard, 8);
+
+        LinearLayout modeRow = line();
+        modeRow.setMinimumHeight(dp(40));
+        add(modeRow, icon("tasks", GREEN), 19, 19);
+        gap(modeRow, 9);
+        flex(modeRow, "浏览模式", 14, INK, true);
+        String modeLabel = searchMode()
+                ? (searchQuery().isEmpty() ? "搜索（未填词）" : "搜索：" + searchQuery())
+                : "发现 → 推荐页";
+        add(modeRow, label(modeLabel, 13, searchMode() ? GREEN : MUTED, true), AUTO, AUTO);
+        gap(modeRow, 5);
+        add(modeRow, icon("go", MUTED), 14, 14);
+        press(modeRow, Color.TRANSPARENT, 10, v -> editScope());
+        row(scopeCard, modeRow);
+
+        gap(scopeCard, 4);
+        rule(scopeCard);
+        gap(scopeCard, 4);
+
+        LinearLayout kwRow = line();
+        kwRow.setMinimumHeight(dp(40));
+        add(kwRow, icon("ai", 0xff5865af), 19, 19);
+        gap(kwRow, 9);
+        flex(kwRow, "行业关键词识别", 14, INK, true);
+        String kwLabel = !filterEnabled()
+                ? "未开启（全量浏览）"
+                : (industryKeywords().isEmpty() ? "已开启（未填词）" : industryKeywords());
+        TextView kwVal = add(kwRow, label(kwLabel, 13, filterEnabled() && !industryKeywords().isEmpty() ? GREEN : MUTED, true), AUTO, AUTO);
+        kwVal.setMaxWidth(dp(155));
+        kwVal.setSingleLine();
+        kwVal.setEllipsize(TextUtils.TruncateAt.END);
+        gap(kwRow, 5);
+        add(kwRow, icon("go", MUTED), 14, 14);
+        press(kwRow, Color.TRANSPARENT, 10, v -> editScope());
+        row(scopeCard, kwRow);
+
+        gap(scopeCard, 5);
+        hint(scopeCard, filterEnabled()
+                ? "仅点击标题或卡片含设定行业关键词的笔记，其余自动下滑跳过。"
+                : "开启后可精准筛选目标行业笔记，提升账号垂直权重。");
+        scopeCard.setPadding(dp(17), dp(16), dp(17), dp(12));
 
         gap(body, 14);
         LinearLayout box = card(body);
@@ -259,7 +319,10 @@ public final class MainActivity extends Screen {
 
         gap(body, 13);
         if (RunState.status.isEmpty()) {
-            hint(pad(row(body, stack()), 4, 0, 4, 0), "支持异常弹窗自动关闭与卡死自动返回。打开小红书进入「发现 → 推荐」后点击开始即可。");
+            hint(pad(row(body, stack()), 4, 0, 4, 0),
+                    searchMode()
+                            ? "搜索模式下，点击开始后会自动进入小红书搜索关键词并在结果页双列浏览。"
+                            : "支持异常弹窗自动关闭与卡死自动返回。打开小红书进入「发现 → 推荐」后点击开始即可。");
         } else {
             LinearLayout log = pad(line(), 13, 12, 13, 12);
             press(log, SOFT, 15, v -> go(2));
@@ -272,6 +335,82 @@ public final class MainActivity extends Screen {
             add(log, icon("go", GREEN), 16, 16);
             row(body, log);
         }
+    }
+
+    private void editScope() {
+        if (busy) { say("请先停止当前任务"); return; }
+        LinearLayout form = pad(stack(), 22, 14, 22, 8);
+
+        LinearLayout sRow = row(form, line());
+        flex(sRow, "启用关键词搜索浏览", 15, INK, true);
+        Switch sSwitch = add(sRow, new Switch(this), AUTO, AUTO);
+        sSwitch.setChecked(searchMode());
+
+        gap(form, 6);
+        EditText sInput = field(form, "输入小红书搜索词（如：全屋定制）", searchQuery(), false, false);
+        gap(form, 4);
+        hint(form, "开启后启动任务将自动打开小红书搜索框搜索该词，并在搜索结果流中浏览；关闭则在「发现 → 推荐」浏览。");
+
+        gap(form, 14);
+        rule(form);
+        gap(form, 12);
+
+        LinearLayout fRow = row(form, line());
+        flex(fRow, "开启行业关键词识别", 15, INK, true);
+        Switch fSwitch = add(fRow, new Switch(this), AUTO, AUTO);
+        fSwitch.setChecked(filterEnabled());
+
+        gap(form, 6);
+        EditText kwInput = field(form, "多个词用逗号隔开（如：装修, 软装, 设计师）", industryKeywords(), false, true);
+        kwInput.setMaxLines(3);
+
+        gap(form, 8);
+        LinearLayout quickRow = row(form, line());
+        String[][] presets = {
+                {"装修家居", "装修, 全屋定制, 软装, 家居"},
+                {"美妆护肤", "护肤, 美妆, 测评, 妆容"},
+                {"穿搭时尚", "穿搭, OOTD, 显瘦, 搭配"},
+                {"数码科技", "数码, 测评, 手机, 效率"}
+        };
+        for (int i = 0; i < presets.length; i++) {
+            final String kws = presets[i][1];
+            TextView chip = pad(label(presets[i][0], 11, GREEN, true), 8, 5, 8, 5);
+            press(chip, SOFT, 10, v -> {
+                fSwitch.setChecked(true);
+                kwInput.setText(kws);
+            });
+            add(quickRow, chip, AUTO, AUTO);
+            if (i < presets.length - 1) gap(quickRow, 5);
+        }
+
+        gap(form, 6);
+        hint(form, "开启后，双列流中只有标题或卡片文字包含上述任一行业词才会点击进入，未匹配到的笔记自动跳过。");
+
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("浏览模式与行业定向").setView(form)
+                .setNegativeButton("取消", null).setPositiveButton("保存", null).show();
+        d.getButton(-1).setOnClickListener(v -> {
+            boolean useSearch = sSwitch.isChecked();
+            String q = value(sInput);
+            boolean useFilter = fSwitch.isChecked();
+            String kws = value(kwInput);
+            if (useSearch && q.isEmpty()) {
+                sInput.setError("开启搜索模式请填写搜索关键词");
+                return;
+            }
+            if (useFilter && kws.isEmpty()) {
+                kwInput.setError("开启行业识别请填写至少一个行业关键词");
+                return;
+            }
+            config.edit()
+                    .putBoolean("search_mode", useSearch)
+                    .putString("search_query", q)
+                    .putBoolean("filter_enabled", useFilter)
+                    .putString("industry_keywords", kws)
+                    .apply();
+            d.dismiss();
+            render(true);
+            say("浏览与行业定向设置已保存");
+        });
     }
 
     private void probability(LinearLayout box, String key, String glyph, String name, int color) {
@@ -308,7 +447,6 @@ public final class MainActivity extends Screen {
         EditText n = field(form, "篇数", count() + "", false, false);
         n.setInputType(InputType.TYPE_CLASS_NUMBER);
 
-        // 快捷篇数选择条
         gap(form, 8);
         LinearLayout presets = row(form, line());
         int[] presetValues = {30, 100, 300, 500, 1000};
@@ -369,7 +507,8 @@ public final class MainActivity extends Screen {
                         .append(c ? "AI评" : (!l && !sv && !f ? "仅浏览" : ""));
             }
         }
-        String msg = "本次模拟 " + p.limit + " 篇，预计总耗时约 " + seconds / 60 + " 分 " + seconds % 60 + " 秒。\n"
+        String msg = "模式：" + p.modeSummary() + "\n"
+                + "本次模拟 " + p.limit + " 篇，预计总耗时约 " + seconds / 60 + " 分 " + seconds % 60 + " 秒。\n"
                 + "预计点赞 " + likes + " 次、收藏 " + saves + " 次、关注 " + follows + " 次、评论 " + replies + " 次。\n" + preview
                 + (p.limit > 6 ? "\n… 仅显示前 6 篇预览" : "")
                 + "\n\n仅在本机随机抽样，不打开小红书，也不消耗 AI 额度。";
@@ -378,11 +517,11 @@ public final class MainActivity extends Screen {
     }
 
     private void help() {
-        new AlertDialog.Builder(this).setTitle("拾页  1.1  ·  使用说明")
-                .setMessage("1   在小红书登录账号，进入首页「发现 → 推荐」双列页面。\n\n"
-                        + "2   回到拾页，点击右上角开启无障碍服务（拾页 · 推荐浏览）。\n\n"
-                        + "3   最高支持单次 1000 篇连续拟人浏览，支持自动点赞、收藏、关注以及接入 DeepSeek 根据笔记内容智能评论。\n\n"
-                        + "4   运行期间遇到弹窗会自动关闭，遇到卡死或加载异常会自动返回推荐页继续运行，无需人工盯守。可通过悬浮窗随时暂停或停止。")
+        new AlertDialog.Builder(this).setTitle("拾页  1.2  ·  使用说明")
+                .setMessage("1   支持「发现推荐页」与「关键词搜索」双模式浏览，可在主页「浏览入口与行业定向」中自由配置。\n\n"
+                        + "2   开启「行业关键词识别」并填入关键词后，仅标题或卡片包含目标行业词的笔记才会点进阅读互动，其余自动滑动跳过。\n\n"
+                        + "3   回到拾页，点击右上角开启无障碍服务（拾页 · 推荐浏览），支持单次最高 1000 篇连续拟人浏览与 DeepSeek 智能评论。\n\n"
+                        + "4   运行期间遇到弹窗会自动关闭，遇到卡死或加载异常会自动返回当前双列流继续运行，无需人工盯守。")
                 .setNegativeButton("关闭", null).setPositiveButton("无障碍设置", (d, i) -> access()).show();
     }
 
@@ -396,6 +535,10 @@ public final class MainActivity extends Screen {
     private void start() {
         if (RunState.running) { stop(); return; }
         if (!linked) { access(); return; }
+        if (searchMode() && searchQuery().isEmpty()) {
+            ask("未填写搜索关键词", "你已开启「关键词搜索浏览」，请先填写要搜索的关键词。", "去填写", this::editScope);
+            return;
+        }
         Intent open = getPackageManager().getLaunchIntentForPackage(TARGET);
         if (open == null) { tell("未找到小红书", "请先在当前手机安装并登录小红书安卓版。"); return; }
         String key = "";
@@ -408,9 +551,13 @@ public final class MainActivity extends Screen {
             }
         }
         final Plan p = plan(key);
-        String msg = "共 " + p.limit + " 篇，每篇随机停留 " + p.minSeconds + "–" + p.maxSeconds + " 秒。\n" + p.summary() + "\n\n"
+        String msg = "模式：" + p.modeSummary() + "\n"
+                + "共 " + p.limit + " 篇，每篇随机停留 " + p.minSeconds + "–" + p.maxSeconds + " 秒。\n" + p.summary() + "\n\n"
+                + (p.hasIndustryFilter() ? "行业过滤词：" + p.rawKeywords + "（仅匹配命中笔记进入）。\n\n" : "")
                 + (p.comment > 0 ? "评论模式：" + (p.autoSend ? "DeepSeek 生成后自动发送（全自动无人值守）" : "悬浮窗逐条确认后发送") + "。\n\n" : "")
-                + "请在 30 秒内切到小红书推荐双列页。全程支持异常自动返回恢复，可随时通过悬浮窗暂停或停止。";
+                + (p.searchMode
+                ? "点击开始后将自动进入小红书搜索「" + p.searchQuery + "」并在结果页双列浏览。"
+                : "请在 30 秒内切到小红书推荐双列页。全程支持异常自动返回恢复。");
         ask("确认开始养号任务", msg, "打开小红书并开始", () -> {
             FeedService service = FeedService.instance;
             if (service == null) { access(); return; }

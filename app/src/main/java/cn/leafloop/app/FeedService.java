@@ -27,7 +27,7 @@ public final class FeedService extends AccessibilityService {
     private final Set<String> seen = new HashSet<>();
     private final Set<String> drafts = new HashSet<>();
     private Plan plan;
-    private int token, scrolls, originalWindow, editorWindow, consecutiveErrors;
+    private int token, scrolls, skippedCount, originalWindow, editorWindow, consecutiveErrors;
     private long deadline, missingSince;
     private boolean waiting, reviewing, paused, aiUnavailable, inCommentFlow;
     private String cardKey, anchor, draft;
@@ -68,13 +68,13 @@ public final class FeedService extends AccessibilityService {
         seen.clear();
         drafts.clear();
         reviewing = paused = aiUnavailable = inCommentFlow = false;
-        scrolls = consecutiveErrors = 0;
+        scrolls = skippedCount = consecutiveErrors = 0;
         missingSince = 0;
         waiting = true;
         deadline = now() + 30000;
         try {
             attachBanner();
-            report("等待切入小红书推荐页");
+            report(plan.searchMode ? "等待进入小红书执行搜索：" + plan.searchQuery : "等待切入小红书推荐页");
             updateHudStats();
             main.postDelayed(watch, 700);
             after(750, this::awaitFeed);
@@ -115,9 +115,10 @@ public final class FeedService extends AccessibilityService {
         if (plan == null || counterText == null || progressBar == null) return;
         progressBar.setMax(plan.limit);
         progressBar.setProgress(Math.min(RunState.viewed, plan.limit));
+        String extra = plan.hasIndustryFilter() ? "  ·  筛过 " + skippedCount : "";
         counterText.setText(String.format(Locale.CHINA,
-                "进度 %d/%d  ·  赞 %d  藏 %d  关 %d  评 %d",
-                RunState.viewed, plan.limit, RunState.liked, RunState.saved, RunState.followed, RunState.commented));
+                "进度 %d/%d  ·  赞 %d  藏 %d  关 %d  评 %d%s",
+                RunState.viewed, plan.limit, RunState.liked, RunState.saved, RunState.followed, RunState.commented, extra));
     }
 
     private boolean available() {
@@ -134,7 +135,7 @@ public final class FeedService extends AccessibilityService {
         return n != null && PKG.contentEquals(String.valueOf(n.getPackageName()));
     }
 
-    /** 获取小红书当前最顶层交互窗口（兼容评论输入弹窗覆盖层与输入法窗口） */
+    /** 获取小红书当前最顶层交互窗口 */
     private AccessibilityNodeInfo getXhsRoot() {
         AccessibilityNodeInfo active = getRootInActiveWindow();
         if (target(active)) return active;
@@ -171,12 +172,10 @@ public final class FeedService extends AccessibilityService {
             if (active == null) return false;
             String pkg = String.valueOf(active.getPackageName());
             if (PKG.equals(pkg)) return false;
-            // 忽略系统输入法、权限弹窗、拾页自身悬浮窗
             if (pkg.contains("inputmethod") || pkg.contains("ime") || pkg.contains("keyboard")
                     || pkg.equals("com.android.systemui") || pkg.equals(getPackageName())) {
                 return false;
             }
-            // 检查窗口列表中是否仍有小红书处于可见前台
             if (Build.VERSION.SDK_INT >= 21) {
                 for (AccessibilityWindowInfo w : getWindows()) {
                     AccessibilityNodeInfo r = w != null ? w.getRoot() : null;
@@ -210,7 +209,6 @@ public final class FeedService extends AccessibilityService {
                         if (root == null) {
                             if (missingSince == 0) missingSince = now();
                             if (now() - missingSince > 4500) {
-                                // 尝试全局返回自愈一次，而不是直接崩溃退出
                                 performGlobalAction(GLOBAL_ACTION_BACK);
                                 missingSince = now();
                             }
@@ -241,7 +239,9 @@ public final class FeedService extends AccessibilityService {
                     return;
                 }
                 if (waiting && now() >= deadline) {
-                    stopRun("超时未进入小红书推荐双列页，请切到该页后重试");
+                    stopRun(plan.searchMode
+                            ? "超时未进入小红书搜索页，请打开小红书后重试"
+                            : "超时未进入小红书推荐双列页，请切到该页后重试");
                     return;
                 }
                 AccessibilityNodeInfo root = getXhsRoot();
@@ -261,7 +261,6 @@ public final class FeedService extends AccessibilityService {
                         stopRun("检测到登录或安全验证，请手动处理");
                         return;
                     }
-                    // 自动关闭干扰弹窗（如青少年提示、升级弹窗）
                     int popupClose = frame.dismissPopup();
                     if (popupClose >= 0) {
                         frame.click(popupClose);
@@ -277,7 +276,7 @@ public final class FeedService extends AccessibilityService {
         }, ms);
     }
 
-    /** 遇到卡死、页面异常、评论框退出异常时，执行受控自愈返回推荐流，不轻易终止整个养号任务 */
+    /** 遇到卡死、页面异常、评论框退出异常时，执行受控自愈返回当前目标双列流 */
     private void recoverToFeed(String reason) {
         inCommentFlow = false;
         draft = null;
@@ -287,38 +286,102 @@ public final class FeedService extends AccessibilityService {
         }
         report(reason + " (" + consecutiveErrors + "/6)");
         performGlobalAction(GLOBAL_ACTION_BACK);
-        deadline = now() + 6500;
+        deadline = now() + 7000;
         after(1200, this::awaitFeed);
     }
 
     private void awaitFeed(Frame f) {
         if (f.inEditor()) {
-            // 如果仍停留在评论输入框状态，先发送一次返回收起键盘与评论层
             performGlobalAction(GLOBAL_ACTION_BACK);
             after(800, this::awaitFeed);
             return;
         }
-        if (!f.feed()) {
-            if (now() >= deadline) {
-                recoverToFeed("未回到推荐页，再次尝试返回");
+
+        // 1. 已处于目标双列流（推荐页 或 搜索结果页）
+        if (f.activeFeed(plan.searchMode)) {
+            consecutiveErrors = 0;
+            if (waiting) {
+                waiting = false;
+                report(plan.searchMode
+                        ? "已进入「" + plan.searchQuery + "」搜索结果，开始浏览"
+                        : "已识别推荐流，开始模拟浏览");
+                after(humanDelay(600, 1200), this::choose);
             } else {
-                // 若卡在详情页，尝试点返回按钮
-                int backIdx = f.back();
-                if (backIdx >= 0 && now() > deadline - 2500) {
-                    f.click(backIdx);
-                }
-                after(650, this::awaitFeed);
+                choose(f);
             }
             return;
         }
-        consecutiveErrors = 0;
-        if (waiting) {
-            waiting = false;
-            report("已识别推荐流，开始模拟浏览");
-            after(humanDelay(600, 1200), this::choose);
-        } else {
-            choose(f);
+
+        // 2. 搜索模式下的自动导航：如果在首页，点击搜索按钮；如果在搜索输入页，输入搜索词并提交
+        if (plan.searchMode) {
+            int boxIdx = f.searchBox();
+            if (boxIdx >= 0 && !f.searchResultsFeed()) {
+                executeSearchInput(f, boxIdx);
+                return;
+            }
+            if (f.onHomeScreen()) {
+                int entryIdx = f.searchEntry();
+                if (entryIdx >= 0 && f.click(entryIdx)) {
+                    report("正在打开小红书搜索框…");
+                    deadline = now() + 8000;
+                    after(950, this::awaitFeed);
+                    return;
+                }
+            }
         }
+
+        // 3. 尚未到达目标双列流，尝试返回或等待
+        if (now() >= deadline) {
+            recoverToFeed(plan.searchMode ? "未回到搜索结果页，再次尝试返回" : "未回到推荐页，再次尝试返回");
+        } else {
+            int backIdx = f.back();
+            if (backIdx >= 0 && now() > deadline - 2500) {
+                f.click(backIdx);
+            }
+            after(650, this::awaitFeed);
+        }
+    }
+
+    /** 在搜索页顶部输入框写入关键词并点击搜索 */
+    private void executeSearchInput(Frame f, int boxIdx) {
+        UiProbe.Node box = f.nodes.get(boxIdx);
+        if (!box.focused) {
+            f.act(boxIdx, AccessibilityNodeInfo.ACTION_FOCUS, null);
+        }
+        Bundle args = new Bundle();
+        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, plan.searchQuery);
+        boolean setOk = f.act(boxIdx, AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+        if (!setOk) {
+            f.click(boxIdx);
+            after(600, nextFrame -> {
+                int b2 = nextFrame.searchBox();
+                if (b2 >= 0) {
+                    Bundle a2 = new Bundle();
+                    a2.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, plan.searchQuery);
+                    nextFrame.act(b2, AccessibilityNodeInfo.ACTION_SET_TEXT, a2);
+                }
+                after(600, this::clickSearchSubmit);
+            });
+            return;
+        }
+        report("已输入搜索词：" + plan.searchQuery);
+        after(650, this::clickSearchSubmit);
+    }
+
+    private void clickSearchSubmit(Frame f) {
+        int submitIdx = f.searchSubmit();
+        if (submitIdx >= 0 && f.click(submitIdx)) {
+            report("正在搜索「" + plan.searchQuery + "」…");
+            deadline = now() + 8000;
+            after(1400, this::awaitFeed);
+            return;
+        }
+        int boxIdx = f.searchBox();
+        if (boxIdx >= 0 && Build.VERSION.SDK_INT >= 30) {
+            f.act(boxIdx, AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId(), null);
+        }
+        deadline = now() + 8000;
+        after(1400, this::awaitFeed);
     }
 
     private long humanDelay(int minMs, int maxMs) {
@@ -330,19 +393,41 @@ public final class FeedService extends AccessibilityService {
             stopRun("已完成全部 " + plan.limit + " 篇浏览计划");
             return;
         }
-        if (!f.feed()) {
-            recoverToFeed("当前不在推荐双列页，正在返回");
+        if (!f.activeFeed(plan.searchMode)) {
+            recoverToFeed(plan.searchMode ? "当前不在搜索结果页，正在返回" : "当前不在推荐双列页，正在返回");
             return;
         }
-        UiProbe.Card card = f.nextCard(seen);
-        if (card == null) {
-            if (++scrolls > 4) {
-                recoverToFeed("连续翻屏未见新笔记，刷新页面");
+
+        // 扫描当前屏幕所有未读卡片，按行业关键词过滤
+        List<UiProbe.Card> candidates = f.visibleCards(seen);
+        UiProbe.Card matchedCard = null;
+        int screenSkipped = 0;
+
+        for (UiProbe.Card c : candidates) {
+            if (plan.matchesIndustry(c.rawTitle)) {
+                matchedCard = c;
+                break;
+            } else {
+                seen.add(c.key);
+                skippedCount++;
+                screenSkipped++;
+            }
+        }
+
+        if (matchedCard == null) {
+            int maxScrollLimit = plan.hasIndustryFilter() ? 10 : 4;
+            if (++scrolls > maxScrollLimit) {
+                recoverToFeed(plan.hasIndustryFilter()
+                        ? "连续多屏未匹配到行业关键词，尝试刷新"
+                        : "连续翻屏未见新笔记，刷新页面");
                 return;
             }
-            report("拟人下滑浏览下一屏");
-            // 优先使用真实模拟手指滑动，比无障碍 scroll 节点更贴近真人行为
-            boolean moved = f.swipeFeed();
+            if (screenSkipped > 0) {
+                report("已跳过 " + screenSkipped + " 篇非目标行业笔记，继续下滑寻找");
+            } else {
+                report("拟人下滑浏览下一屏");
+            }
+            boolean moved = f.swipeFeed(plan.searchMode);
             if (!moved) {
                 int scroller = f.scroller();
                 moved = scroller >= 0 && f.act(scroller, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, null);
@@ -351,19 +436,21 @@ public final class FeedService extends AccessibilityService {
                 recoverToFeed("滑动未响应，尝试返回恢复");
                 return;
             }
-            after(humanDelay(1400, 2300), this::choose);
+            after(humanDelay(1300, 2200), this::choose);
             return;
         }
+
         scrolls = 0;
-        cardKey = card.key;
+        cardKey = matchedCard.key;
         seen.add(cardKey);
         anchor = draft = null;
-        if (!f.click(card.target)) {
+        if (!f.click(matchedCard.target)) {
             report("卡片点击未生效，跳过该篇");
             after(humanDelay(600, 1000), this::choose);
             return;
         }
-        report("点开笔记：" + cardKey.substring(0, Math.min(8, cardKey.length())) + "…");
+        String prefix = plan.hasIndustryFilter() ? "命中行业词 · 点开：" : "点开笔记：";
+        report(prefix + cardKey.substring(0, Math.min(8, cardKey.length())) + "…");
         deadline = now() + 6000;
         after(1100, this::opened);
     }
@@ -373,7 +460,7 @@ public final class FeedService extends AccessibilityService {
             if (now() < deadline) {
                 after(500, this::opened);
             } else {
-                recoverToFeed("未识别到笔记详情，返回推荐流");
+                recoverToFeed("未识别到笔记详情，返回双列流");
             }
             return;
         }
@@ -385,7 +472,6 @@ public final class FeedService extends AccessibilityService {
         int seconds = ThreadLocalRandom.current().nextInt(plan.minSeconds, plan.maxSeconds + 1);
         report("正在阅读第 " + RunState.viewed + "/" + plan.limit + " 篇 · 停留 " + seconds + " 秒");
 
-        // 模拟真人在阅读中途随机轻滑一下正文/评论区
         if (seconds >= 7 && ThreadLocalRandom.current().nextBoolean()) {
             long firstHalf = (seconds * 1000L) / 2;
             long secondHalf = (seconds * 1000L) - firstHalf;
@@ -403,11 +489,11 @@ public final class FeedService extends AccessibilityService {
     private boolean checkDetail(Frame f) {
         if (f.inEditor()) return false;
         if (!f.detail()) {
-            recoverToFeed("详情页状态偏移，返回推荐流");
+            recoverToFeed("详情页状态偏移，返回双列流");
             return false;
         }
         if (anchor != null && !f.sameNote(anchor)) {
-            recoverToFeed("笔记内容已切换，返回推荐流");
+            recoverToFeed("笔记内容已切换，返回双列流");
             return false;
         }
         return true;
@@ -594,7 +680,6 @@ public final class FeedService extends AccessibilityService {
             if (now() < deadline) {
                 after(450, this::fill);
             } else {
-                // 未能唤起输入框时，安全收起状态并返回推荐流，避免整轮任务退出
                 inCommentFlow = false;
                 report("评论输入框未弹出，跳过评论");
                 if (f.commentDrawerOpen() || !f.detail()) {
@@ -615,7 +700,6 @@ public final class FeedService extends AccessibilityService {
             return;
         }
         editorWindow = f.window;
-        // 先聚焦输入框，再写入文本，避免部分安卓版本下直接 SET_TEXT 触发输入框失焦收起
         if (!editor.focused) {
             f.act(index, AccessibilityNodeInfo.ACTION_FOCUS, null);
         }
@@ -644,7 +728,6 @@ public final class FeedService extends AccessibilityService {
         }
         String currentText = f.nodes.get(index).text;
         if (!draft.equals(currentText) || f.nodes.get(index).showingHint) {
-            // 尝试二次补填一次
             Bundle value = new Bundle();
             value.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, draft);
             f.act(index, AccessibilityNodeInfo.ACTION_SET_TEXT, value);
@@ -676,7 +759,6 @@ public final class FeedService extends AccessibilityService {
     }
 
     private void submitted(Frame f) {
-        // 发送后：如果输入法键盘仍未收起（inEditor 仍为 true），主动返回一次收起键盘，而不是判定失败！
         if (f.inEditor()) {
             if (now() < deadline) {
                 performGlobalAction(GLOBAL_ACTION_BACK);
@@ -690,7 +772,6 @@ public final class FeedService extends AccessibilityService {
             }
             return;
         }
-        // 已回到笔记详情页或评论抽屉页，且草稿已清空
         if (f.send() < 0 && (f.detail() || f.prompt() >= 0)) {
             inCommentFlow = false;
             RunState.commented++;
@@ -709,7 +790,7 @@ public final class FeedService extends AccessibilityService {
     private void leave(Frame f) {
         inCommentFlow = false;
         draft = null;
-        if (f.feed()) {
+        if (f.activeFeed(plan.searchMode)) {
             after(humanDelay(600, 1100), this::choose);
             return;
         }
@@ -785,9 +866,9 @@ public final class FeedService extends AccessibilityService {
 
         boolean click(int index) { return act(index, AccessibilityNodeInfo.ACTION_CLICK, null); }
 
-        /** 带轻微水平弧度与变速的拟人推荐流滑动 */
-        boolean swipeFeed() {
-            if (!feed() || nodes.isEmpty()) return false;
+        /** 带轻微水平弧度与变速的拟人双列流滑动（兼容推荐流与搜索结果流） */
+        boolean swipeFeed(boolean searchMode) {
+            if (!activeFeed(searchMode) || nodes.isEmpty()) return false;
             ThreadLocalRandom rnd = ThreadLocalRandom.current();
             float startX = metrics.widthPixels * (0.44f + rnd.nextFloat() * 0.14f);
             float endX = startX + metrics.widthPixels * (rnd.nextFloat() * 0.06f - 0.03f);
@@ -802,7 +883,7 @@ public final class FeedService extends AccessibilityService {
             return dispatchGesture(gesture, null, null);
         }
 
-        /** 详情页阅读时的轻度上滑，模拟真人在看正文或评论 */
+        /** 详情页阅读时的轻度上滑 */
         void swipeDetailGentle() {
             ThreadLocalRandom rnd = ThreadLocalRandom.current();
             float x = metrics.widthPixels * (0.48f + rnd.nextFloat() * 0.08f);
@@ -877,7 +958,6 @@ public final class FeedService extends AccessibilityService {
         banner = new LinearLayout(this);
         banner.setOrientation(LinearLayout.VERTICAL);
         banner.setPadding(dp(13), dp(11), dp(13), dp(11));
-        // 深墨绿磨砂渐变背景 + 细腻描边
         GradientDrawable shellBg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{0xEE0F2924, 0xF2153831});
@@ -886,7 +966,6 @@ public final class FeedService extends AccessibilityService {
         banner.setBackground(shellBg);
         banner.setElevation(dp(8));
 
-        // 顶部品牌与状态行（可拖动整个悬浮窗）
         LinearLayout topBar = new LinearLayout(this);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
 
@@ -919,7 +998,6 @@ public final class FeedService extends AccessibilityService {
 
         banner.addView(topBar);
 
-        // 当前动作播报
         caption = label("准备就绪", Color.WHITE, 13.5f, true);
         caption.setMaxLines(2);
         caption.setLineSpacing(dp(2), 1f);
@@ -927,14 +1005,12 @@ public final class FeedService extends AccessibilityService {
         capLp.topMargin = dp(8);
         banner.addView(caption, capLp);
 
-        // 进度条
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progressBar.setProgressDrawable(createProgressDrawable());
         LinearLayout.LayoutParams progLp = new LinearLayout.LayoutParams(-1, dp(4));
         progLp.topMargin = dp(7);
         banner.addView(progressBar, progLp);
 
-        // 四项数据实时计数条
         statsRow = new LinearLayout(this);
         statsRow.setGravity(Gravity.CENTER_VERTICAL);
         counterText = label("进度 0/0  ·  赞 0  藏 0  关 0  评 0", 0xFFA7D7C5, 11.5f, false);
@@ -943,7 +1019,6 @@ public final class FeedService extends AccessibilityService {
         statsLp.topMargin = dp(6);
         banner.addView(statsRow, statsLp);
 
-        // AI 评论待确认抽屉区
         review = new LinearLayout(this);
         review.setOrientation(LinearLayout.VERTICAL);
         review.setPadding(dp(10), dp(9), dp(10), dp(9));
@@ -984,7 +1059,6 @@ public final class FeedService extends AccessibilityService {
         hudParams.x = dp(12);
         hudParams.y = dp(92);
 
-        // 支持按住悬浮窗任意空白处自由拖拽位置
         banner.setOnTouchListener(new View.OnTouchListener() {
             private int startX, startY;
             private float touchX, touchY;

@@ -1,0 +1,18 @@
+【拾页 v1.2 增量更新包说明】
+
+本压缩包已按 GitHub 仓库的完整目录层级打包好所有更新文件（包含修复后的 UTF-8 源码与构建工作流），避免复制粘贴导致换行符被拆分的问题。
+
+包含文件清单：
+1. .github/workflows/build-apk.yml          （Gradle 8.9 自动编译配置）
+2. app/src/main/java/cn/leafloop/app/Plan.java         （新增搜索模式与行业关键词过滤配置）
+3. app/src/main/java/cn/leafloop/app/UiProbe.java      （新增搜索框/搜索页识别与完整标题提取）
+4. app/src/main/java/cn/leafloop/app/FeedService.java  （新增自动搜索跳转与行业词精准筛卡）
+5. app/src/main/java/cn/leafloop/app/MainActivity.java （新增主页「浏览入口与行业定向」设置面板）
+
+【一键覆盖更新步骤】
+1. 解压本 zip 包，进入里面的文件夹（能看到 .github 和 app 两个文件夹）。
+2. 打开你的 GitHub 仓库（zifeiyu502-sys/shiye）的 <> Code 根目录页面。
+3. 点击右上角 Add file -> Upload files。
+4. 将解压出来的 app 文件夹（以及 .github 文件夹）直接拖进 GitHub 上传框中。
+5. 等待文件列表加载完毕，点击页面底部的绿色按钮 Commit changes。
+6. 切到 Actions 标签页，等待绿勾完成编译后下载最新的 app-debug.zip 安装即可。

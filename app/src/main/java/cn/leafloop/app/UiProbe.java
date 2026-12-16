@@ -35,7 +35,12 @@ class UiProbe {
     static final class Card {
         final int target;
         final String key;
-        Card(int target, String key) { this.target = target; this.key = key; }
+        final String rawTitle;
+        Card(int target, String key, String rawTitle) {
+            this.target = target;
+            this.key = key;
+            this.rawTitle = rawTitle;
+        }
     }
 
     static final class Note {
@@ -100,7 +105,7 @@ class UiProbe {
         return -1;
     }
 
-    /** 只要存在可见且可编辑的输入框，即判定处于编辑态（兼容部分机型未及时上报 focused=true 的情况） */
+    /** 只要存在可见且可编辑的评论输入框（排除顶部搜索栏），即判定处于评论编辑态 */
     boolean inEditor() {
         return editor() >= 0;
     }
@@ -120,6 +125,7 @@ class UiProbe {
         return false;
     }
 
+    /** 判断是否处于首页「发现 → 推荐」双列流 */
     boolean feed() {
         if (inEditor()) return false;
         boolean nav = false, discovery = false, recommend = false, picked = false, alternate = false;
@@ -142,14 +148,112 @@ class UiProbe {
         return nav && !alternate && (picked || (recommend && discovery));
     }
 
+    /** 判断是否处于任何小红书首页主界面（包含底部导航栏「首页」） */
+    boolean onHomeScreen() {
+        if (inEditor()) return false;
+        for (Node n : nodes) {
+            if (n.visible && n.y() > 820 && n.matches("(?:(?:已|未)?选中[,， ]*)?首页" + TAIL)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 判断是否处于搜索结果双列浏览页 */
+    boolean searchResultsFeed() {
+        if (inEditor() || feed()) return false;
+        boolean hasBack = false;
+        boolean hasTopSearch = false;
+        boolean hasResultTab = false;
+        boolean hasBottomNav = false;
+        for (Node n : nodes) {
+            if (!n.visible) continue;
+            if (n.y() > 840 && n.matches("(?:(?:已|未)?选中[,， ]*)?(?:首页|购物|消息|我)" + TAIL)) {
+                hasBottomNav = true;
+            }
+            if (n.y() < 170) {
+                if (n.x() < 220 && n.matches("返回" + TAIL)) hasBack = true;
+                if (n.x() >= 150 && n.x() <= 850 && (n.editable || n.cls.endsWith("EditText")
+                        || n.id.contains("search") || n.matches("清空|清除" + TAIL))) {
+                    hasTopSearch = true;
+                }
+            }
+            if (n.y() >= 120 && n.y() <= 270
+                    && n.matches("(?:(?:已|未)?选中[,， ]*)?(?:全部|综合|图文|视频|用户|商品)" + TAIL)) {
+                hasResultTab = true;
+            }
+        }
+        return !hasBottomNav && hasBack && (hasTopSearch || hasResultTab) && scroller() >= 0;
+    }
+
+    /** 统一判定当前是否处于可浏览的双列卡片流 */
+    boolean activeFeed(boolean searchMode) {
+        return searchMode ? searchResultsFeed() : feed();
+    }
+
+    /** 查找首页右上角的搜索入口图标 */
+    int searchEntry() {
+        int best = -1;
+        int bestScore = -1;
+        for (int i = 0; i < nodes.size(); i++) {
+            Node n = nodes.get(i);
+            if (!n.visible || !n.enabled || n.y() > 190 || n.x() < 750) continue;
+            if (n.matches("搜索" + TAIL) || n.id.contains("search")) {
+                int target = clickable(i, 240, 180);
+                if (target >= 0) {
+                    int score = (n.matches("搜索" + TAIL) ? 50 : 0) + (n.id.contains("search") ? 30 : 0) + n.x() / 20;
+                    if (score > bestScore) {
+                        bestScore = score;
+                        best = target;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    /** 查找搜索页顶部的搜索输入框（y < 210） */
+    int searchBox() {
+        int best = -1;
+        int bestScore = -1;
+        for (int i = 0; i < nodes.size(); i++) {
+            Node n = nodes.get(i);
+            if (!n.visible || !n.enabled || n.y() > 210) continue;
+            boolean isEdit = n.editable || n.cls.endsWith("EditText");
+            if (!isEdit) continue;
+            int score = (n.focused ? 80 : 0)
+                    + (n.id.contains("search") ? 50 : 0)
+                    + (n.w() > 350 ? 30 : 0);
+            if (score > bestScore) {
+                bestScore = score;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    /** 查找搜索页右上角的「搜索」确认按钮（y < 210, x > 760） */
+    int searchSubmit() {
+        int best = -1;
+        for (int i = 0; i < nodes.size(); i++) {
+            Node n = nodes.get(i);
+            if (!n.visible || !n.enabled || n.y() > 210 || n.x() < 760) continue;
+            if (n.matches("搜索(?:[,， ]*按钮)?")) {
+                int target = clickable(i, 260, 180);
+                if (target >= 0) best = target;
+            }
+        }
+        return best;
+    }
+
     private static boolean usableTitle(String s) {
         return s.length() >= 3 && s.length() <= 180 && norm(s).length() >= 3 && TEXT.matcher(s).find()
             && !s.matches("(?:图片|视频|笔记|图文|图文笔记|作者|用户|头像|关注|点赞|赞|未点赞|收藏|更多|分享|评论|展开|不感兴趣|查看详情|点击查看|按钮|已关注|未关注|播放视频)" + TAIL)
             && !s.matches("(?:\\d+分钟前|\\d+天前|\\d+小时前|\\d+次播放|.*的头像|.*条评论|\\d+[.\\d]*万.*)");
     }
 
-    /** A feed target must have a native click action and occupy one grid column. */
-    Card nextCard(Set<String> seen) {
+    /** 扫描当前双列流中的所有未读有效卡片 */
+    List<Card> visibleCards(Set<String> seen) {
         List<Card> cards = new ArrayList<>();
         for (int i = 0; i < nodes.size(); i++) {
             Node c = nodes.get(i);
@@ -164,7 +268,9 @@ class UiProbe {
             if (c.h() < 110 && (nodes.get(scope).h() < 110 || !usableTitle(c.label()))) continue;
             boolean blockedCard = false;
             int score = 0;
-            String best = "";
+            String bestNorm = "";
+            String bestRaw = "";
+            StringBuilder combined = new StringBuilder();
             for (int j = scope; j < nodes.size(); j++) {
                 if (!inside(j, scope)) break;
                 Node child = nodes.get(j);
@@ -176,15 +282,27 @@ class UiProbe {
                 if (child.id.matches(".*(?:avatar|author|nickname|user_name|like_count).*")) continue;
                 String s = child.label();
                 if (!usableTitle(s)) continue;
+                if (combined.length() > 0) combined.append(' ');
+                combined.append(s);
                 int points = Math.min(48, norm(s).length()) + (child.text.isEmpty() ? 0 : 14)
                     + (child.w() >= 270 ? 12 : 0) + (child.id.contains("title") ? 62 : 0);
-                if (points > score) { score = points; best = norm(s); }
+                if (points > score) {
+                    score = points;
+                    bestNorm = norm(s);
+                    bestRaw = s;
+                }
             }
-            if (blockedCard || best.isEmpty() || (c.h() < 110 && !best.equals(norm(c.label())))) continue;
-            String key = best.substring(0, Math.min(best.length(), 32));
-            if (!seen.contains(key)) cards.add(new Card(i, key));
+            if (blockedCard || bestNorm.isEmpty() || (c.h() < 110 && !bestNorm.equals(norm(c.label())))) continue;
+            String key = bestNorm.substring(0, Math.min(bestNorm.length(), 32));
+            String matchText = combined.length() > 0 ? combined.toString() : bestRaw;
+            if (!seen.contains(key)) cards.add(new Card(i, key, matchText));
         }
         cards.sort(Comparator.comparingInt(c -> nodes.get(c.target).t / 32 * 1000 + nodes.get(c.target).l));
+        return cards;
+    }
+
+    Card nextCard(Set<String> seen) {
+        List<Card> cards = visibleCards(seen);
         return cards.isEmpty() ? null : cards.get(0);
     }
 
@@ -214,7 +332,7 @@ class UiProbe {
     }
 
     boolean detail() {
-        if (feed() || inEditor()) return false;
+        if (feed() || searchResultsFeed() || inEditor()) return false;
         boolean video = videoRail(), prompt = false, comment = false, actions = false, header = false;
         for (Node n : nodes) if (n.visible) {
             if (n.matches("转发到|分享到|确认不再关注|确定取消关注|收藏到专辑|分享至|发送给|举报原因|下单|立即购买")) return false;
@@ -228,7 +346,7 @@ class UiProbe {
         return (prompt && (actions || header)) || (comment && actions && (header || video));
     }
 
-    /** 检测是否误入了半屏评论区弹窗（例如某些情况下评论按钮代替了输入框） */
+    /** 检测是否误入了半屏评论区弹窗 */
     boolean commentDrawerOpen() {
         if (inEditor()) return false;
         for (Node n : nodes) {
@@ -254,7 +372,7 @@ class UiProbe {
         return n >= 4 && (current.contains(original.substring(0, n)) || original.contains(current.substring(0, n)));
     }
 
-    /** 提取当前详情页的笔记标题与正文（支持直接匹配与宽容兜底提取，保证视频和长图笔记都能触发 AI 回复） */
+    /** 提取当前详情页的笔记标题与正文 */
     Note note(String key) {
         int firstComment = 910;
         for (Node n : nodes) if (n.visible && n.y() > 135 && n.matches("(?:共\\s*)?[\\d.万wW+]+\\s*条评论|抢首评|全部评论|还没有评论.*")) {
@@ -267,7 +385,6 @@ class UiProbe {
                 title = n;
             }
         }
-        // 视频笔记或折叠标题可能与卡片略有差异，若未命中 key 则取最显著的正文/标题节点
         if (title == null) {
             int bestScore = 0;
             for (Node n : nodes) {
@@ -380,8 +497,8 @@ class UiProbe {
             boolean isEdit = n.editable || n.cls.endsWith("EditText");
             if (!isEdit || !n.enabled) continue;
             if (n.hint.matches(".*(?:回复|搜索|私信|发消息).*")) return -1;
-            // 排除顶部搜索框（y < 200）
-            if (n.y() < 200) continue;
+            // 排除顶部搜索框（y < 210）
+            if (n.y() < 210) continue;
             int score = (n.focused ? 100 : 0) + (n.hint.matches(".*(?:说点|评论|友善).*") ? 50 : 0) + (n.y() > 300 ? 20 : 0);
             if (score > bestScore) {
                 bestScore = score;
