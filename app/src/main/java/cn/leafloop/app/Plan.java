@@ -18,6 +18,7 @@ public final class Plan {
     public final boolean autoSend;
     public final boolean searchMode;
     public final String searchQuery;
+    public final String rawKeywords;
     public final List<String> industryKeywords;
 
     public Plan(int limit, int minSeconds, int maxSeconds,
@@ -25,7 +26,7 @@ public final class Plan {
                 String style, String baseUrl, String apiKey, String model,
                 boolean autoSend, boolean searchMode, String searchQuery,
                 String industryRaw) {
-        this.limit = Math.max(1, Math.min(500, limit));
+        this.limit = Math.max(1, Math.min(1000, limit));
         this.minSeconds = Math.max(2, Math.min(120, Math.min(minSeconds, maxSeconds)));
         this.maxSeconds = Math.max(this.minSeconds, Math.min(120, Math.max(minSeconds, maxSeconds)));
         this.like = clampPct(like);
@@ -39,7 +40,8 @@ public final class Plan {
         this.autoSend = autoSend;
         this.searchQuery = searchQuery == null ? "" : searchQuery.trim();
         this.searchMode = searchMode && !this.searchQuery.isEmpty();
-        this.industryKeywords = parseKeywords(industryRaw);
+        this.rawKeywords = industryRaw == null ? "" : industryRaw.trim();
+        this.industryKeywords = parseKeywords(this.rawKeywords);
     }
 
     private static int clampPct(int v) {
@@ -71,6 +73,20 @@ public final class Plan {
             if (lower.contains(kw)) return true;
         }
         return false;
+    }
+
+    public String modeSummary() {
+        String base = searchMode ? ("关键词搜索「" + searchQuery + "」") : "发现推荐页";
+        if (hasIndustryFilter()) {
+            return base + " + 行业过滤(" + industryKeywords.size() + "词)";
+        }
+        return base;
+    }
+
+    public String summary() {
+        return String.format(Locale.CHINA,
+                "%s · 目标 %d 篇 · 停留 %d~%d秒 · 赞%d%% 藏%d%% 关%d%% 评%d%%",
+                modeSummary(), limit, minSeconds, maxSeconds, like, save, follow, comment);
     }
 
     public static boolean hit(int pct) {
