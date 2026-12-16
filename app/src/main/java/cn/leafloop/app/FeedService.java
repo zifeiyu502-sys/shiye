@@ -1236,4 +1236,291 @@ public final class FeedService extends AccessibilityService {
             ThreadLocalRandom rnd = ThreadLocalRandom.current();
             float cx = (safeL + safeR) * 0.5f;
             float cy = (safeT + safeB) * 0.5f;
-            float rx = (safeR - safeL)
+            float rx = (safeR - safeL) * 0.22f;
+            float ry = (safeB - safeT) * 0.22f;
+
+            float tapX = Math.max(safeL, Math.min(safeR, (float) (cx + rnd.nextGaussian() * rx)));
+            float tapY = Math.max(safeT, Math.min(safeB, (float) (cy + rnd.nextGaussian() * ry)));
+
+            long holdMs = rnd.nextLong(52, 128);
+            Path path = new Path();
+            path.moveTo(tapX, tapY);
+            path.lineTo(tapX + rnd.nextFloat() * 2.6f - 1.3f, tapY + rnd.nextFloat() * 2.6f - 1.3f);
+
+            GestureDescription gesture = new GestureDescription.Builder()
+                    .addStroke(new GestureDescription.StrokeDescription(path, 0, holdMs))
+                    .build();
+            boolean dispatched = dispatchGesture(gesture, null, null);
+            return dispatched || act(index, AccessibilityNodeInfo.ACTION_CLICK, null);
+        }
+
+        boolean swipeFeedNatural(boolean searchMode) {
+            if (!activeFeed(searchMode) || nodes.isEmpty()) return false;
+            ThreadLocalRandom rnd = ThreadLocalRandom.current();
+            float startX = metrics.widthPixels * (0.50f + rnd.nextFloat() * 0.18f);
+            float endX = startX - metrics.widthPixels * (0.02f + rnd.nextFloat() * 0.06f);
+            float startY = metrics.heightPixels * (0.70f + rnd.nextFloat() * 0.09f);
+            float endY = metrics.heightPixels * (0.22f + rnd.nextFloat() * 0.11f);
+
+            long duration = Math.max(360L, Math.min(720L, Math.round(490 + rnd.nextGaussian() * 75)));
+            Path motion = new Path();
+            motion.moveTo(startX, startY);
+            float midX = (startX + endX) * 0.5f + metrics.widthPixels * (0.015f + rnd.nextFloat() * 0.028f);
+            float midY = startY + (endY - startY) * 0.42f;
+            motion.quadTo(midX, midY, endX, endY);
+
+            GestureDescription gesture = new GestureDescription.Builder()
+                    .addStroke(new GestureDescription.StrokeDescription(motion, 0, duration)).build();
+            return dispatchGesture(gesture, null, null);
+        }
+
+        void swipeDetailNatural(boolean scrollBackUp) {
+            if (currentIsVideo || isVideoNote()) return;
+            ThreadLocalRandom rnd = ThreadLocalRandom.current();
+            float startX = metrics.widthPixels * (0.48f + rnd.nextFloat() * 0.16f);
+            float endX = startX + (rnd.nextFloat() * 0.04f - 0.02f) * metrics.widthPixels;
+            float startY, endY;
+            if (scrollBackUp) {
+                // 轻微向下滑动（往回翻看上一屏正文）
+                startY = metrics.heightPixels * (0.38f + rnd.nextFloat() * 0.06f);
+                endY = metrics.heightPixels * (0.58f + rnd.nextFloat() * 0.07f);
+            } else {
+                // 正常向上滑动阅读下方正文
+                startY = metrics.heightPixels * (0.63f + rnd.nextFloat() * 0.07f);
+                endY = metrics.heightPixels * (0.36f + rnd.nextFloat() * 0.09f);
+            }
+            Path motion = new Path();
+            motion.moveTo(startX, startY);
+            motion.quadTo((startX + endX) * 0.5f + 14f, (startY + endY) * 0.5f, endX, endY);
+            GestureDescription gesture = new GestureDescription.Builder()
+                    .addStroke(new GestureDescription.StrokeDescription(motion, 0, rnd.nextLong(370, 580))).build();
+            dispatchGesture(gesture, null, null);
+        }
+
+        void swipeCarouselLeft(CarouselInfo carousel) {
+            if (currentIsVideo || isVideoNote() || carousel == null || !carousel.canSwipeNext()) return;
+            ThreadLocalRandom rnd = ThreadLocalRandom.current();
+            float boxL = metrics.widthPixels * (carousel.l / 1000f);
+            float boxR = metrics.widthPixels * (carousel.r / 1000f);
+            float boxT = metrics.heightPixels * (carousel.t / 1000f);
+            float boxB = metrics.heightPixels * (carousel.b / 1000f);
+            float boxW = Math.max(200f, boxR - boxL);
+            float boxH = Math.max(160f, boxB - boxT);
+
+            float startX = boxL + boxW * (0.75f + rnd.nextFloat() * 0.09f);
+            float endX = boxL + boxW * (0.20f + rnd.nextFloat() * 0.08f);
+            float startY = boxT + boxH * (0.42f + rnd.nextFloat() * 0.16f);
+            float endY = startY + boxH * (rnd.nextFloat() * 0.04f - 0.02f);
+
+            Path motion = new Path();
+            motion.moveTo(startX, startY);
+            motion.quadTo((startX + endX) * 0.5f, startY - 12f, endX, endY);
+            GestureDescription gesture = new GestureDescription.Builder()
+                    .addStroke(new GestureDescription.StrokeDescription(motion, 0, rnd.nextLong(310, 470))).build();
+            dispatchGesture(gesture, null, null);
+        }
+
+        @Override public void close() {
+            for (AccessibilityNodeInfo n : raw) release(n);
+            raw.clear();
+        }
+    }
+
+    private int dp(int units) {
+        return Math.round(units * getResources().getDisplayMetrics().density);
+    }
+
+    private GradientDrawable bg(int color, int radius, int strokeColor, int strokeWidthDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radius));
+        if (strokeWidthDp > 0) {
+            d.setStroke(dp(strokeWidthDp), strokeColor);
+        }
+        return d;
+    }
+
+    private TextView label(String value, int color, float sizeSp, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(value);
+        t.setTextColor(color);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
+        if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        t.setIncludeFontPadding(false);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        return t;
+    }
+
+    private TextView hudButton(String value, int fill, int textColor, View.OnClickListener tap) {
+        TextView t = label(value, textColor, 12.5f, true);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(bg(fill, 10, 0x22FFFFFF, 1));
+        t.setPadding(dp(11), dp(7), dp(11), dp(7));
+        t.setMinHeight(dp(34));
+        t.setOnClickListener(tap);
+        return t;
+    }
+
+    private void togglePause() {
+        paused = !paused;
+        if (pauseBtn != null) {
+            pauseBtn.setText(paused ? "继续" : "暂停");
+            pauseBtn.setBackground(bg(paused ? 0xFF2EA07A : 0x26FFFFFF, 10, 0x33FFFFFF, 1));
+        }
+        if (subStatus != null) {
+            subStatus.setText(paused ? "PAUSED" : "STEALTH");
+            subStatus.setTextColor(paused ? 0xFFF7CA63 : 0xFF5EEAD4);
+        }
+        report(paused ? "已暂停任务（点击继续恢复）" : "已恢复自动运行");
+    }
+
+    private void attachBanner() {
+        wm = getSystemService(WindowManager.class);
+        banner = new LinearLayout(this);
+        banner.setOrientation(LinearLayout.VERTICAL);
+        banner.setPadding(dp(13), dp(11), dp(13), dp(11));
+        GradientDrawable shellBg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0xEE0F2924, 0xF2153831});
+        shellBg.setCornerRadius(dp(18));
+        shellBg.setStroke(dp(1), 0x387CE6C8);
+        banner.setBackground(shellBg);
+        banner.setElevation(dp(8));
+
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+
+        View dot = new View(this);
+        dot.setBackground(bg(0xFF34D399, 4, 0, 0));
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(7), dp(7));
+        dotLp.rightMargin = dp(6);
+        topBar.addView(dot, dotLp);
+
+        TextView brand = label("拾页助手", 0xFFE2F5EE, 12.5f, true);
+        topBar.addView(brand);
+
+        subStatus = label("STEALTH", 0xFF5EEAD4, 10f, true);
+        subStatus.setPadding(dp(6), dp(2), dp(6), dp(2));
+        subStatus.setBackground(bg(0x2234D399, 6, 0, 0));
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(-2, -2);
+        badgeLp.leftMargin = dp(6);
+        topBar.addView(subStatus, badgeLp);
+
+        View spacer = new View(this);
+        topBar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        pauseBtn = hudButton("暂停", 0x26FFFFFF, Color.WHITE, v -> togglePause());
+        LinearLayout.LayoutParams pauseLp = new LinearLayout.LayoutParams(-2, -2);
+        pauseLp.rightMargin = dp(6);
+        topBar.addView(pauseBtn, pauseLp);
+
+        TextView stopBtn = hudButton("停止", 0xFFD9534F, Color.WHITE, v -> stopRun("已手动停止"));
+        topBar.addView(stopBtn);
+
+        banner.addView(topBar);
+
+        caption = label("准备就绪", Color.WHITE, 13.5f, true);
+        caption.setMaxLines(2);
+        caption.setLineSpacing(dp(2), 1f);
+        LinearLayout.LayoutParams capLp = new LinearLayout.LayoutParams(-1, -2);
+        capLp.topMargin = dp(8);
+        banner.addView(caption, capLp);
+
+        progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progressBar.setProgressDrawable(createProgressDrawable());
+        LinearLayout.LayoutParams progLp = new LinearLayout.LayoutParams(-1, dp(4));
+        progLp.topMargin = dp(7);
+        banner.addView(progressBar, progLp);
+
+        statsRow = new LinearLayout(this);
+        statsRow.setGravity(Gravity.CENTER_VERTICAL);
+        counterText = label("进度 0/0  ·  赞 0  藏 0  关 0  评 0", 0xFFA7D7C5, 11.5f, false);
+        statsRow.addView(counterText);
+        LinearLayout.LayoutParams statsLp = new LinearLayout.LayoutParams(-1, -2);
+        statsLp.topMargin = dp(6);
+        banner.addView(statsRow, statsLp);
+
+        review = new LinearLayout(this);
+        review.setOrientation(LinearLayout.VERTICAL);
+        review.setPadding(dp(10), dp(9), dp(10), dp(9));
+        review.setBackground(bg(0x28000000, 12, 0x30FFFFFF, 1));
+        LinearLayout.LayoutParams revLp = new LinearLayout.LayoutParams(-1, -2);
+        revLp.topMargin = dp(9);
+
+        TextView aiTag = label("DeepSeek 拟写评论预览：", 0xFF7CE6C8, 11.5f, true);
+        review.addView(aiTag);
+
+        quote = label("", Color.WHITE, 14f, false);
+        quote.setLineSpacing(dp(3), 1f);
+        LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(-1, -2);
+        qLp.topMargin = dp(4);
+        qLp.bottomMargin = dp(8);
+        review.addView(quote, qLp);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.END);
+        actions.addView(hudButton("跳过本条", 0x26FFFFFF, 0xFFE2F5EE, v -> decide(false)));
+        TextView submit = hudButton("确认发送", 0xFFF7CA63, 0xFF142F2B, v -> decide(true));
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-2, -2);
+        subLp.leftMargin = dp(8);
+        actions.addView(submit, subLp);
+        review.addView(actions);
+        review.setVisibility(View.GONE);
+        banner.addView(review, revLp);
+
+        int width = Math.min(dp(304), getResources().getDisplayMetrics().widthPixels - dp(24));
+        hudParams = new WindowManager.LayoutParams(
+                width, -2,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                PixelFormat.TRANSLUCENT);
+        hudParams.gravity = Gravity.TOP | Gravity.END;
+        hudParams.x = dp(12);
+        hudParams.y = dp(92);
+
+        banner.setOnTouchListener(new View.OnTouchListener() {
+            private int startX, startY;
+            private float touchX, touchY;
+            private boolean moved;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                if (hudParams == null || wm == null) return false;
+                switch (event.getAction()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startX = hudParams.x;
+                        startY = hudParams.y;
+                        touchX = event.getRawX();
+                        touchY = event.getRawY();
+                        moved = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        int dx = Math.round(touchX - event.getRawX());
+                        int dy = Math.round(event.getRawY() - touchY);
+                        if (Math.abs(dx) > 6 || Math.abs(dy) > 6) moved = true;
+                        hudParams.x = Math.max(0, startX + dx);
+                        hudParams.y = Math.max(0, startY + dy);
+                        try {
+                            wm.updateViewLayout(banner, hudParams);
+                        } catch (RuntimeException ignored) {}
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        return moved;
+                }
+                return false;
+            }
+        });
+
+        wm.addView(banner, hudParams);
+    }
+
+    private android.graphics.drawable.Drawable createProgressDrawable() {
+        GradientDrawable bgTrack = bg(0x28FFFFFF, 3, 0, 0);
+        GradientDrawable fgFill = bg(0xFF34D399, 3, 0, 0);
+        android.graphics.drawable.ClipDrawable clip =
+                new android.graphics.drawable.ClipDrawable(fgFill, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL);
+        return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{bgTrack, clip});
+    }
+}
