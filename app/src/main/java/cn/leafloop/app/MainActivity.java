@@ -502,38 +502,25 @@ public final class MainActivity extends Screen {
             if (f) follows++;
             if (c) replies++;
             if (i <= 6) {
-                preview.append("
-").append(String.format(Locale.CHINA, "%02d   %3d 秒    ", i, duration))
+                preview.append("\n").append(String.format(Locale.CHINA, "%02d   %3d 秒    ", i, duration))
                         .append(l ? "赞 " : "").append(sv ? "藏 " : "").append(f ? "关 " : "")
                         .append(c ? "AI评" : (!l && !sv && !f ? "仅浏览" : ""));
             }
         }
-        String msg = "模式：" + p.modeSummary() + "
-"
-                + "本次模拟 " + p.limit + " 篇，预计总耗时约 " + seconds / 60 + " 分 " + seconds % 60 + " 秒。
-"
-                + "预计点赞 " + likes + " 次、收藏 " + saves + " 次、关注 " + follows + " 次、评论 " + replies + " 次。
-" + preview
-                + (p.limit > 6 ? "
-… 仅显示前 6 篇预览" : "")
-                + "
-
-仅在本机随机抽样，不打开小红书，也不消耗 AI 额度。";
+        String msg = "模式：" + p.modeSummary() + "\n"
+                + "本次模拟 " + p.limit + " 篇，预计总耗时约 " + seconds / 60 + " 分 " + seconds % 60 + " 秒。\n"
+                + "预计点赞 " + likes + " 次、收藏 " + saves + " 次、关注 " + follows + " 次、评论 " + replies + " 次。\n" + preview
+                + (p.limit > 6 ? "\n… 仅显示前 6 篇预览" : "")
+                + "\n\n仅在本机随机抽样，不打开小红书，也不消耗 AI 额度。";
         new AlertDialog.Builder(this).setTitle("星火 · 模拟运行").setMessage(msg)
                 .setNegativeButton("关闭", null).setPositiveButton("再模拟一次", (d, i) -> simulate()).show();
     }
 
     private void help() {
         new AlertDialog.Builder(this).setTitle("星火  1.5  ·  使用说明")
-                .setMessage("1   支持「发现推荐页」与「关键词搜索」双模式浏览，可在主页「浏览入口与行业定向」中自由配置。
-
-"
-                        + "2   开启「行业关键词识别」并填入关键词后，仅标题或卡片包含目标行业词的笔记才会点进阅读互动，其余自动滑动跳过。
-
-"
-                        + "3   回到星火，点击右上角开启无障碍服务（星火 · 智能引擎），支持单次最高 1000 篇连续拟人浏览与 DeepSeek 智能评论。
-
-"
+                .setMessage("1   支持「发现推荐页」与「关键词搜索」双模式浏览，可在主页「浏览入口与行业定向」中自由配置。\n\n"
+                        + "2   开启「行业关键词识别」并填入关键词后，仅标题或卡片包含目标行业词的笔记才会点进阅读互动，其余自动滑动跳过。\n\n"
+                        + "3   回到星火，点击右上角开启无障碍服务（星火 · 智能引擎），支持单次最高 1000 篇连续拟人浏览与 DeepSeek 智能评论。\n\n"
                         + "4   运行期间遇到弹窗会自动关闭，遇到卡死或加载异常会自动返回当前双列流继续运行，无需人工盯守。")
                 .setNegativeButton("关闭", null).setPositiveButton("无障碍设置", (d, i) -> access()).show();
     }
@@ -564,18 +551,10 @@ public final class MainActivity extends Screen {
             }
         }
         final Plan p = plan(key);
-        String msg = "模式：" + p.modeSummary() + "
-"
-                + "共 " + p.limit + " 篇，每篇随机停留 " + p.minSeconds + "–" + p.maxSeconds + " 秒。
-" + p.summary() + "
-
-"
-                + (p.hasIndustryFilter() ? "行业过滤词：" + p.rawKeywords + "（仅匹配命中笔记进入）。
-
-" : "")
-                + (p.comment > 0 ? "评论模式：" + (p.autoSend ? "DeepSeek 生成后自动发送（全自动无人值守）" : "悬浮窗逐条确认后发送") + "。
-
-" : "")
+        String msg = "模式：" + p.modeSummary() + "\n"
+                + "共 " + p.limit + " 篇，每篇随机停留 " + p.minSeconds + "–" + p.maxSeconds + " 秒。\n" + p.summary() + "\n\n"
+                + (p.hasIndustryFilter() ? "行业过滤词：" + p.rawKeywords + "（仅匹配命中笔记进入）。\n\n" : "")
+                + (p.comment > 0 ? "评论模式：" + (p.autoSend ? "DeepSeek 生成后自动发送（全自动无人值守）" : "悬浮窗逐条确认后发送") + "。\n\n" : "")
                 + (p.searchMode
                 ? "点击启动后将自动进入小红书搜索「" + p.searchQuery + "」并在结果页双列浏览。"
                 : "请在 30 秒内切到小红书推荐双列页。全程支持异常自动返回恢复。");
@@ -793,8 +772,7 @@ public final class MainActivity extends Screen {
             gap(lines, 7);
             hint(lines, "还没有执行过任务。启动后，这里会显示实时操作记录与结束原因。");
         } else {
-            for (String entry : history.split("
-")) {
+            for (String entry : history.split("\n")) {
                 if (entry.length() < 10) continue;
                 LinearLayout r = pad(line(), 0, 10, 0, 10);
                 r.setGravity(Gravity.TOP);
