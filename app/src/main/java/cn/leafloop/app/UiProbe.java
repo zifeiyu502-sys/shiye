@@ -1,6 +1,7 @@
 package cn.leafloop.app;
 
 import java.util.*;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -10,6 +11,7 @@ import java.util.regex.Pattern;
 class UiProbe {
     private static final Map<String, Pattern> LABELS = new HashMap<>();
     private static final Pattern MARK = Pattern.compile("(?:^|[,， ])(?:已选中|已选择|选中|已点赞|已赞|已收藏|已关注)(?:$|[,， ])");
+    private static final Pattern PAGE_FRACTION = Pattern.compile("(?:^|[^\\d])(\\d{1,2})\\s*/\\s*(\\d{1,2})(?:$|[^\\d])");
 
     static final class Node {
         int parent, l, t, r, b;
@@ -48,12 +50,27 @@ class UiProbe {
         Note(String anchor, String content) { this.anchor = anchor; this.content = content; }
     }
 
-    // 仅针对必须人工接管的账号登录/滑块风控
+    static final class CarouselInfo {
+        final int currentPage;
+        final int totalPages;
+        final int l, t, r, b; // thousandths
+        CarouselInfo(int currentPage, int totalPages, int l, int t, int r, int b) {
+            this.currentPage = currentPage;
+            this.totalPages = totalPages;
+            this.l = l;
+            this.t = t;
+            this.r = r;
+            this.b = b;
+        }
+        boolean canSwipeNext() {
+            return totalPages >= 2 && currentPage < totalPages;
+        }
+    }
+
     private static final Pattern HARD_BLOCK = Pattern.compile(
         "验证码登录|滑动验证|安全验证|完成验证|拼图验证|拖动滑块|验证你的身份|"
         + "手机号登录|登录小红书|同意并登录|一键登录|账号存在风险|登录已失效|请先登录|去登录|请完成下列验证");
 
-    // 临时频控提示（可自动退避等待，无需直接销毁任务）
     private static final Pattern TEMP_LIMIT = Pattern.compile(
         "操作过于频繁|操作频繁|访问异常|网络异常，请|系统繁忙|已被禁言|今日(?:点赞|关注|评论)已达");
 
@@ -94,9 +111,103 @@ class UiProbe {
         return false;
     }
 
-    /** 全方位识别并关闭小红书各类干扰弹窗（青少年模式、更新、权限引导、通讯录、红包、兴趣选择、浮窗等） */
+    /**
+     * 严格检测图文详情页是否确实为【多图笔记】且未滑到最后一张。
+     * 单图笔记没有页码计数/分页指示器，返回 null，彻底杜绝横滑误触进入作者个人主页！
+     */
+    CarouselInfo detectMultiImageCarousel() {
+        if (!detail() || isVideoNote()) return null;
+
+        int curPage = -1;
+        int totalPages = -1;
+
+        for (Node n : nodes) {
+            if (!n.visible || n.y() < 90 || n.y() > 760) continue;
+            String combined = n.all().trim();
+            if (combined.isEmpty() || combined.length() > 24) continue;
+
+            Matcher m = PAGE_FRACTION.matcher(combined);
+            if (m.find()) {
+                try {
+                    int c = Integer.parseInt(m.group(1));
+                    int t = Integer.parseInt(m.group(2));
+                    if (c >= 1 && t >= 2 && t <= 18 && c <= t) {
+                        curPage = c;
+                        totalPages = t;
+                        break;
+                    }
+                } catch (NumberFormatException ignored) {}
+            }
+
+            if (combined.matches(".*第\\s*\\d{1,2}\\s*张.*共\\s*\\d{1,2}\\s*张.*")) {
+                Matcher digits = Pattern.compile("\\d{1,2}").matcher(combined);
+                if (digits.find()) {
+                    int c = Integer.parseInt(digits.group());
+                    if (digits.find()) {
+                        int t = Integer.parseInt(digits.group());
+                        if (c >= 1 && t >= 2 && t <= 18 && c <= t) {
+                            curPage = c;
+                            totalPages = t;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (totalPages < 2) {
+            for (int i = 0; i < nodes.size(); i++) {
+                Node n = nodes.get(i);
+                if (!n.visible || n.y() < 260 || n.y() > 780) continue;
+                if (n.id.matches(".*(?:indicator|page_dot|dot_container|banner_dot|image_indicator).*")
+                        && n.w() >= 30 && n.w() <= 450 && n.h() <= 60) {
+                    int dotCount = 0;
+                    int selectedIdx = 1;
+                    for (int j = i + 1; j < nodes.size(); j++) {
+                        if (!inside(j, i)) break;
+                        Node child = nodes.get(j);
+                        if (child.visible && child.w() <= 45 && child.h() <= 45) {
+                            dotCount++;
+                            if (child.selected || child.checked) {
+                                selectedIdx = dotCount;
+                            }
+                        }
+                    }
+                    if (dotCount >= 2 && dotCount <= 18) {
+                        curPage = selectedIdx;
+                        totalPages = dotCount;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (totalPages < 2 || curPage >= totalPages) {
+            return null;
+        }
+
+        int imgL = 60, imgT = 160, imgR = 940, imgB = 560;
+        int bestArea = 0;
+        for (Node n : nodes) {
+            if (!n.visible || n.t < 90 || n.b > 780) continue;
+            boolean isPager = n.cls.contains("ViewPager")
+                    || n.id.matches(".*(?:viewpager|image_pager|media_pager|photo_pager|note_image|gallery).*");
+            if (isPager && n.w() >= 750 && n.h() >= 220) {
+                int area = n.w() * n.h();
+                if (area > bestArea) {
+                    bestArea = area;
+                    imgL = Math.max(40, n.l);
+                    imgT = Math.max(120, n.t);
+                    imgR = Math.min(960, n.r);
+                    imgB = Math.min(740, n.b);
+                }
+            }
+        }
+
+        return new CarouselInfo(curPage, totalPages, imgL, imgT, imgR, imgB);
+    }
+
     int dismissPopup() {
-        // 1. 优先匹配带有明确关闭/拒绝文案的按钮（即使没有特定标题也能识别）
         for (int i = 0; i < nodes.size(); i++) {
             Node n = nodes.get(i);
             if (!n.visible || !n.enabled) continue;
@@ -106,7 +217,6 @@ class UiProbe {
             }
         }
 
-        // 2. 检测弹窗特征词，再匹配通用「取消/关闭/×」按钮（避免误点正常页面内的取消按钮）
         boolean hasDialogHint = false;
         for (Node n : nodes) {
             if (!n.visible) continue;
@@ -128,7 +238,6 @@ class UiProbe {
             }
         }
 
-        // 3. 识别页面中明显的弹窗关闭图标（id 包含 close/dismiss 且位于非详情页顶部返回区之外）
         if (!detail() && !inEditor()) {
             for (int i = 0; i < nodes.size(); i++) {
                 Node n = nodes.get(i);
@@ -145,7 +254,6 @@ class UiProbe {
         return -1;
     }
 
-    /** 只要存在可见且可编辑的评论输入框（排除顶部搜索栏），即判定处于评论编辑态 */
     boolean inEditor() {
         return editor() >= 0;
     }
@@ -165,7 +273,6 @@ class UiProbe {
         return false;
     }
 
-    /** 判断是否处于首页「发现 → 推荐」双列流 */
     boolean feed() {
         if (inEditor()) return false;
         boolean nav = false, discovery = false, recommend = false, picked = false, alternate = false;
@@ -188,7 +295,6 @@ class UiProbe {
         return nav && !alternate && (picked || (recommend && discovery));
     }
 
-    /** 判断是否处于任何小红书首页主界面（包含底部导航栏「首页」） */
     boolean onHomeScreen() {
         if (inEditor()) return false;
         for (Node n : nodes) {
@@ -199,7 +305,6 @@ class UiProbe {
         return false;
     }
 
-    /** 查找底部导航栏「首页」按钮（用于从其他一级 Tab 切回首页） */
     int homeNavTab() {
         for (int i = 0; i < nodes.size(); i++) {
             Node n = nodes.get(i);
@@ -212,7 +317,6 @@ class UiProbe {
         return -1;
     }
 
-    /** 查找顶部「发现」或「推荐」Tab（用于切回双列推荐流） */
     int recommendTab() {
         int discoveryIdx = -1;
         for (int i = 0; i < nodes.size(); i++) {
@@ -229,7 +333,6 @@ class UiProbe {
         return discoveryIdx;
     }
 
-    /** 判断是否处于搜索结果双列浏览页 */
     boolean searchResultsFeed() {
         if (inEditor() || feed()) return false;
         boolean hasBack = false;
@@ -256,12 +359,10 @@ class UiProbe {
         return !hasBottomNav && hasBack && (hasTopSearch || hasResultTab) && scroller() >= 0;
     }
 
-    /** 统一判定当前是否处于可浏览的双列卡片流 */
     boolean activeFeed(boolean searchMode) {
         return searchMode ? searchResultsFeed() : feed();
     }
 
-    /** 查找首页右上角的搜索入口图标 */
     int searchEntry() {
         int best = -1;
         int bestScore = -1;
@@ -282,7 +383,6 @@ class UiProbe {
         return best;
     }
 
-    /** 查找搜索页顶部的搜索输入框（y < 210） */
     int searchBox() {
         int best = -1;
         int bestScore = -1;
@@ -302,7 +402,6 @@ class UiProbe {
         return best;
     }
 
-    /** 查找搜索页右上角的「搜索」确认按钮（y < 210, x > 760） */
     int searchSubmit() {
         int best = -1;
         for (int i = 0; i < nodes.size(); i++) {
@@ -322,7 +421,6 @@ class UiProbe {
             && !s.matches("(?:\\d+分钟前|\\d+天前|\\d+小时前|\\d+次播放|.*的头像|.*条评论|\\d+[.\\d]*万.*)");
     }
 
-    /** 扫描当前双列流中的所有未读有效卡片 */
     List<Card> visibleCards(Set<String> seen) {
         List<Card> cards = new ArrayList<>();
         for (int i = 0; i < nodes.size(); i++) {
@@ -371,11 +469,6 @@ class UiProbe {
         return cards;
     }
 
-    Card nextCard(Set<String> seen) {
-        List<Card> cards = visibleCards(seen);
-        return cards.isEmpty() ? null : cards.get(0);
-    }
-
     int scroller() {
         int index = -1, largest = 0;
         for (int i = 0; i < nodes.size(); i++) {
@@ -386,6 +479,10 @@ class UiProbe {
             }
         }
         return index;
+    }
+
+    boolean isVideoNote() {
+        return videoRail();
     }
 
     private boolean videoRail() {
@@ -416,7 +513,6 @@ class UiProbe {
         return (prompt && (actions || header)) || (comment && actions && (header || video));
     }
 
-    /** 检测是否误入了半屏评论区弹窗 */
     boolean commentDrawerOpen() {
         if (inEditor()) return false;
         for (Node n : nodes) {
@@ -442,7 +538,6 @@ class UiProbe {
         return n >= 4 && (current.contains(original.substring(0, n)) || original.contains(current.substring(0, n)));
     }
 
-    /** 提取当前详情页的笔记标题与正文 */
     Note note(String key) {
         int firstComment = 910;
         for (Node n : nodes) if (n.visible && n.y() > 135 && n.matches("(?:共\\s*)?[\\d.万wW+]+\\s*条评论|抢首评|全部评论|还没有评论.*")) {
@@ -497,7 +592,6 @@ class UiProbe {
         return -1;
     }
 
-    // role: 0=like, 1=follow, 2=prompt, 3=send, 4=back, 5=save
     private int unique(String regex, int role) {
         int found = -1;
         boolean video = (role == 0 || role == 5) && videoRail();
@@ -567,7 +661,6 @@ class UiProbe {
             boolean isEdit = n.editable || n.cls.endsWith("EditText");
             if (!isEdit || !n.enabled) continue;
             if (n.hint.matches(".*(?:回复|搜索|私信|发消息).*")) return -1;
-            // 排除顶部搜索框（y < 210）
             if (n.y() < 210) continue;
             int score = (n.focused ? 100 : 0) + (n.hint.matches(".*(?:说点|评论|友善).*") ? 50 : 0) + (n.y() > 300 ? 20 : 0);
             if (score > bestScore) {

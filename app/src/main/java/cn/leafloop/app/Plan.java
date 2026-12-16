@@ -1,94 +1,81 @@
 package cn.leafloop.app;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
+import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 
-/** An immutable snapshot. Edits to the next run never change a running task. */
-final class Plan {
-    static final int MAX_LIMIT = 1000;
-    final int limit, minSeconds, maxSeconds, like, save, follow, comment;
-    final boolean autoSend;
-    final boolean searchMode;
-    final String searchQuery;
-    final String rawKeywords;
-    final String[] keywords;
-    final String baseUrl, apiKey, model, style;
+public final class Plan {
+    public final int limit;
+    public final int minSeconds;
+    public final int maxSeconds;
+    public final int like;
+    public final int save;
+    public final int follow;
+    public final int comment;
+    public final String style;
+    public final String baseUrl;
+    public final String apiKey;
+    public final String model;
+    public final boolean autoSend;
+    public final boolean searchMode;
+    public final String searchQuery;
+    public final List<String> industryKeywords;
 
-    Plan(int limit, int min, int max, int like, int save, int follow, int comment, boolean auto,
-         boolean searchMode, String searchQuery, String rawKeywords,
-         String url, String key, String model, String style) {
-        if (limit < 1 || limit > MAX_LIMIT || min < 3 || min > max || max > 300
-                || Math.min(Math.min(like, save), Math.min(follow, comment)) < 0
-                || Math.max(Math.max(like, save), Math.max(follow, comment)) > 100) {
-            throw new IllegalArgumentException();
-        }
-        this.limit = limit;
-        this.minSeconds = min;
-        this.maxSeconds = max;
-        this.like = like;
-        this.save = save;
-        this.follow = follow;
-        this.comment = comment;
-        this.autoSend = auto && comment > 0;
+    public Plan(int limit, int minSeconds, int maxSeconds,
+                int like, int save, int follow, int comment,
+                String style, String baseUrl, String apiKey, String model,
+                boolean autoSend, boolean searchMode, String searchQuery,
+                String industryRaw) {
+        this.limit = Math.max(1, Math.min(500, limit));
+        this.minSeconds = Math.max(2, Math.min(120, Math.min(minSeconds, maxSeconds)));
+        this.maxSeconds = Math.max(this.minSeconds, Math.min(120, Math.max(minSeconds, maxSeconds)));
+        this.like = clampPct(like);
+        this.save = clampPct(save);
+        this.follow = clampPct(follow);
+        this.comment = clampPct(comment);
+        this.style = style == null ? "" : style.trim();
+        this.baseUrl = baseUrl == null ? "" : baseUrl.trim();
+        this.apiKey = apiKey == null ? "" : apiKey.trim();
+        this.model = model == null ? "" : model.trim();
+        this.autoSend = autoSend;
         this.searchQuery = searchQuery == null ? "" : searchQuery.trim();
         this.searchMode = searchMode && !this.searchQuery.isEmpty();
-        this.rawKeywords = rawKeywords == null ? "" : rawKeywords.trim();
-        this.keywords = parseKeywords(this.rawKeywords);
-        this.baseUrl = url;
-        this.apiKey = comment > 0 ? key : "";
-        this.model = model;
-        this.style = style;
+        this.industryKeywords = parseKeywords(industryRaw);
     }
 
-    private static String[] parseKeywords(String raw) {
-        if (raw == null || raw.trim().isEmpty()) return new String[0];
-        String[] parts = raw.split("[,，、;；\\s\\n]+");
+    private static int clampPct(int v) {
+        return Math.max(0, Math.min(100, v));
+    }
+
+    private static List<String> parseKeywords(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return Collections.emptyList();
+        String[] parts = raw.split("[,，、;；\\s]+");
         List<String> list = new ArrayList<>();
         for (String p : parts) {
-            String t = p.trim().toLowerCase(Locale.ROOT);
-            if (!t.isEmpty() && !list.contains(t)) {
-                list.add(t);
+            String clean = p.trim().toLowerCase(Locale.ROOT);
+            if (!clean.isEmpty() && !list.contains(clean)) {
+                list.add(clean);
             }
         }
-        return list.toArray(new String[0]);
+        return Collections.unmodifiableList(list);
     }
 
-    boolean hasIndustryFilter() {
-        return keywords.length > 0;
+    public boolean hasIndustryFilter() {
+        return !industryKeywords.isEmpty();
     }
 
-    /** 检查笔记标题或卡片文本是否包含设定的任一行业关键词；未设置关键词时默认全部放行 */
-    boolean matchesIndustry(String text) {
-        if (keywords.length == 0) return true;
+    public boolean matchesIndustry(String text) {
+        if (industryKeywords.isEmpty()) return true;
         if (text == null || text.isEmpty()) return false;
         String lower = text.toLowerCase(Locale.ROOT);
-        for (String kw : keywords) {
+        for (String kw : industryKeywords) {
             if (lower.contains(kw)) return true;
         }
         return false;
     }
 
-    static boolean hit(int percent) {
-        return percent > 0 && ThreadLocalRandom.current().nextInt(100) < percent;
-    }
-
-    boolean interactive() {
-        return like + save + follow + comment > 0;
-    }
-
-    String modeSummary() {
-        String base = searchMode ? "搜索「" + searchQuery + "」" : "发现推荐页";
-        if (hasIndustryFilter()) {
-            base += " · 行业词(" + keywords.length + "个)";
-        }
-        return base;
-    }
-
-    String summary() {
-        return interactive()
-                ? "赞 " + like + "% · 藏 " + save + "% · 关 " + follow + "% · 评 " + comment + "%"
-                : "仅浏览";
+    public static boolean hit(int pct) {
+        if (pct <= 0) return false;
+        if (pct >= 100) return true;
+        return ThreadLocalRandom.current().nextInt(100) < pct;
     }
 }
