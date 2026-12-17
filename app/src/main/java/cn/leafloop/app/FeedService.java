@@ -1395,6 +1395,20 @@ public final class FeedService extends AccessibilityService {
         if (!paused) {
             autoPaused = false;
             autoPausedAt = 0;
+            lastActionAt = now();
+            recoveryCycle = 0;
+            deadline = now() + 8000;
+            if (pauseBtn != null) {
+                pauseBtn.setText("暂停");
+                pauseBtn.setBackground(bg(0x26FFFFFF, 10, 0x33FFFFFF, 1));
+            }
+            if (subStatus != null) {
+                subStatus.setText("SPARK");
+                subStatus.setTextColor(0xFFFF9F1C);
+            }
+            report("已继续执行，正在恢复浏览...");
+            after(300, this::awaitFeed);
+            return;
         }
         if (pauseBtn != null) {
             pauseBtn.setText(paused ? "继续" : "暂停");
