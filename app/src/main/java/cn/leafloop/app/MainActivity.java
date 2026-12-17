@@ -229,6 +229,10 @@ public final class MainActivity extends Screen {
     }
 
     private void home() {
+        TextView licBar = pad(label(licenseBadgeText(), 12, GREEN, true), 14, 9, 14, 9);
+        licBar.setBackground(round(SOFT, 12));
+        add(body, licBar, MATCH, AUTO);
+        gap(body, 10);
         FrameLayout hero = add(body, new FrameLayout(this), MATCH, 155);
         hero.setBackground(round(0xff141022, 23));
         hero.setClipToOutline(true);
