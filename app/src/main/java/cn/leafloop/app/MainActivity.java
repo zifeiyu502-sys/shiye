@@ -857,7 +857,7 @@ public final class MainActivity extends Screen {
         box.setPadding(p, p, p, p / 2);
 
         TextView msg = new TextView(this);
-        msg.setText(tip + "\n本机设备码：" + LicenseManager.deviceId(this));
+        msg.setText(tip);
         msg.setTextColor(0xFF4A4252);
         msg.setTextSize(13);
         box.addView(msg);
@@ -894,7 +894,7 @@ public final class MainActivity extends Screen {
             }
             v.setEnabled(false);
             statusText.setTextColor(0xFF6B5E7A);
-            statusText.setText("正在联网验证...");
+            statusText.setText("正在验证激活码...");
             new Thread(() -> {
                 LicenseManager.Status st = LicenseManager.activate(this, code);
                 runOnUiThread(() -> {
@@ -903,6 +903,7 @@ public final class MainActivity extends Screen {
                         dlg.dismiss();
                         licenseDialog = null;
                         Toast.makeText(this, "激活成功：" + LicenseManager.planName(this), Toast.LENGTH_SHORT).show();
+                        render(false);
                     } else {
                         statusText.setTextColor(0xFFD62828);
                         statusText.setText(st.message);
@@ -912,6 +913,15 @@ public final class MainActivity extends Screen {
         }));
         licenseDialog = dlg;
         dlg.show();
+    }
+
+
+    private String licenseBadgeText() {
+        if (!LicenseManager.isLocallyValid(this)) return "授权状态：未激活";
+        String plan = LicenseManager.planName(this);
+        long exp = LicenseManager.expiresAt(this);
+        java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA);
+        return "当前授权：" + plan + "  ·  有效期至 " + sdf.format(new java.util.Date(exp));
     }
 
 }
