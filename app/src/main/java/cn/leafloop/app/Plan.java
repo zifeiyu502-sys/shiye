@@ -8,7 +8,7 @@ import java.util.concurrent.ThreadLocalRandom;
 final class Plan {
     static final int MAX_LIMIT = 1000;
 
-    final int limit, minSeconds, maxSeconds, like, save, follow, comment;
+    final int limit, minSeconds, maxSeconds, like, save, follow, comment, autoRecoverMinutes;
     final boolean autoSend;
     final boolean searchMode;
     final String searchQuery;
@@ -19,6 +19,13 @@ final class Plan {
     Plan(int limit, int minSeconds, int maxSeconds, int like, int save, int follow, int comment,
          boolean autoSend, boolean searchMode, String searchQuery, String rawKeywords,
          String baseUrl, String apiKey, String model, String style) {
+        this(limit, minSeconds, maxSeconds, like, save, follow, comment, autoSend, searchMode,
+             searchQuery, rawKeywords, baseUrl, apiKey, model, style, 2);
+    }
+
+    Plan(int limit, int minSeconds, int maxSeconds, int like, int save, int follow, int comment,
+         boolean autoSend, boolean searchMode, String searchQuery, String rawKeywords,
+         String baseUrl, String apiKey, String model, String style, int autoRecoverMinutes) {
         this.limit = Math.max(1, Math.min(MAX_LIMIT, limit));
         this.minSeconds = Math.max(3, minSeconds);
         this.maxSeconds = Math.max(this.minSeconds, maxSeconds);
@@ -26,6 +33,7 @@ final class Plan {
         this.save = clamp(save);
         this.follow = clamp(follow);
         this.comment = clamp(comment);
+        this.autoRecoverMinutes = Math.max(0, Math.min(30, autoRecoverMinutes));
         this.autoSend = autoSend;
         this.searchMode = searchMode;
         this.searchQuery = searchQuery == null ? "" : searchQuery.trim();

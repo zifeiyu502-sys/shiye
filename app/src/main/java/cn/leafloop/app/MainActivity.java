@@ -199,6 +199,7 @@ public final class MainActivity extends Screen {
     }
 
     private int count() { return Math.min(Plan.MAX_LIMIT, Math.max(1, config.getInt("count", 30))); }
+    private int autoRecoverMinutes() { return Math.max(0, Math.min(30, config.getInt("auto_recover_min", 2))); }
     private int min() { return config.getInt("min", 8); }
     private int max() { return config.getInt("max", 16); }
     private boolean random() { return config.getBoolean("random", true); }
@@ -223,7 +224,7 @@ public final class MainActivity extends Screen {
     private Plan plan(String key) {
         String activeKw = filterEnabled() ? industryKeywords() : "";
         return new Plan(count(), min(), max(), rate("like"), rate("save"), rate("follow"), rate("comment"),
-                auto(), searchMode(), searchQuery(), activeKw, url(), key, model(), style());
+                auto(), searchMode(), searchQuery(), activeKw, url(), key, model(), style(), autoRecoverMinutes());
     }
 
     private void home() {
@@ -497,6 +498,22 @@ public final class MainActivity extends Screen {
         gap(form, 12);
         hint(form, "停留时间在这个范围内随机选取，模拟真人阅读节奏。");
 
+        gap(form, 14);
+        hint(form, "意外暂停/验证提示超时自动恢复（分钟，0 为关闭）");
+        gap(form, 5);
+        EditText recoverInput = field(form, "分钟", autoRecoverMinutes() + "", false, false);
+        recoverInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        gap(form, 8);
+        LinearLayout recPresets = row(form, line());
+        int[] recValues = {0, 1, 2, 5, 10};
+        for (int i = 0; i < recValues.length; i++) {
+            final int val = recValues[i];
+            TextView chip = pad(label(val == 0 ? "关闭" : val + "分", 12, GREEN, true), 9, 6, 9, 6);
+            press(chip, SOFT, 10, v -> recoverInput.setText(String.valueOf(val)));
+            add(recPresets, chip, AUTO, AUTO);
+            if (i < recValues.length - 1) gap(recPresets, 6);
+        }
+
         AlertDialog d = new AlertDialog.Builder(this).setTitle("浏览计划").setView(form)
                 .setNegativeButton("取消", null).setPositiveButton("保存", null).show();
         d.getButton(-1).setOnClickListener(v -> {
@@ -505,7 +522,10 @@ public final class MainActivity extends Screen {
                 if (total < 1 || total > Plan.MAX_LIMIT) { n.setError("请输入 1–1000"); return; }
                 if (min < 3 || min > 300) { lo.setError("请输入 3–300"); return; }
                 if (max < min || max > 300) { hi.setError("应为 " + min + "–300"); return; }
-                config.edit().putInt("count", total).putInt("min", min).putInt("max", max).apply();
+                int recMin = Integer.parseInt(value(recoverInput));
+                if (recMin < 0 || recMin > 30) { recoverInput.setError("请输入 0–30"); return; }
+                config.edit().putInt("count", total).putInt("min", min).putInt("max", max)
+                        .putInt("auto_recover_min", recMin).apply();
                 d.dismiss();
                 render(true);
             } catch (NumberFormatException e) {

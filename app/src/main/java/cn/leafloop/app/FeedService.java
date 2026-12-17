@@ -35,8 +35,8 @@ public final class FeedService extends AccessibilityService {
     private int token, scrolls, skippedCount, recoveryCycle, outsideCount;
     private int notesSinceMicroRest, nextMicroRestThreshold;
     private int notesSinceWaveRest, nextWaveRestThreshold;
-    private long deadline, missingSince, lastActionAt, lastCommentAt;
-    private boolean waiting, reviewing, paused, aiUnavailable, inCommentFlow, currentIsVideo;
+    private long deadline, missingSince, lastActionAt, lastCommentAt, autoPausedAt;
+    private boolean waiting, reviewing, paused, autoPaused, aiUnavailable, inCommentFlow, currentIsVideo;
     private String cardKey, anchor, draft;
     private Thread worker;
 
@@ -105,7 +105,8 @@ public final class FeedService extends AccessibilityService {
         notesSinceMicroRest = notesSinceWaveRest = 0;
         nextMicroRestThreshold = ThreadLocalRandom.current().nextInt(6, 12);
         nextWaveRestThreshold = ThreadLocalRandom.current().nextInt(28, 42);
-        missingSince = lastCommentAt = 0;
+        missingSince = lastCommentAt = autoPausedAt = 0;
+        autoPaused = false;
         lastActionAt = now();
         waiting = true;
         deadline = now() + 30000;
@@ -290,6 +291,28 @@ public final class FeedService extends AccessibilityService {
                     main.postDelayed(this, 1500);
                     return;
                 }
+                if (paused && autoPaused && plan != null && plan.autoRecoverMinutes > 0 && autoPausedAt > 0) {
+                    long timeoutMs = plan.autoRecoverMinutes * 60_000L;
+                    long elapsedMs = now() - autoPausedAt;
+                    if (elapsedMs >= timeoutMs) {
+                        autoPaused = false;
+                        autoPausedAt = 0;
+                        recoveryCycle = 0;
+                        paused = false;
+                        if (pauseBtn != null) {
+                            pauseBtn.setText("暂停");
+                            pauseBtn.setBackground(bg(0x26FFFFFF, 10, 0x33FFFFFF, 1));
+                        }
+                        if (subStatus != null) {
+                            subStatus.setText("SPARK");
+                            subStatus.setTextColor(0xFFFF9F1C);
+                        }
+                        recoverToFeed("自动暂停已超时(" + plan.autoRecoverMinutes + "分)，正在自动恢复");
+                    } else if (caption != null) {
+                        long leftSec = Math.max(1L, (timeoutMs - elapsedMs) / 1000L);
+                        caption.setText("已自动暂停 · 剩余 " + leftSec + " 秒尝试恢复");
+                    }
+                }
                 if (!paused && !reviewing) {
                     AccessibilityNodeInfo root = getXhsRoot();
                     try {
@@ -366,8 +389,13 @@ public final class FeedService extends AccessibilityService {
                             recoverToFeed("检测到验证/登录弹窗，尝试返回绕过");
                         } else {
                             if (!paused) {
+                                autoPaused = true;
+                                autoPausedAt = now();
                                 togglePause();
-                                report("需人工完成安全验证，处理后点「继续」");
+                                String tip = plan.autoRecoverMinutes > 0
+                                        ? "需完成安全验证（" + plan.autoRecoverMinutes + "分钟后自动重试）"
+                                        : "需人工完成安全验证，处理后点「继续」";
+                                report(tip);
                             }
                             after(1500, step);
                         }
@@ -1344,6 +1372,10 @@ public final class FeedService extends AccessibilityService {
 
     private void togglePause() {
         paused = !paused;
+        if (!paused) {
+            autoPaused = false;
+            autoPausedAt = 0;
+        }
         if (pauseBtn != null) {
             pauseBtn.setText(paused ? "继续" : "暂停");
             pauseBtn.setBackground(bg(paused ? 0xFFE85D04 : 0x26FFFFFF, 10, 0x33FFFFFF, 1));
