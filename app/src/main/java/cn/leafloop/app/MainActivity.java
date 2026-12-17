@@ -63,6 +63,7 @@ public final class MainActivity extends Screen {
             }
             setContentView(shell);
             render(false);
+        checkLicenseGate();
         } catch (Throwable t) {
             showCrashFallback(t);
         }
@@ -830,4 +831,87 @@ public final class MainActivity extends Screen {
             hint(lines, "保留最近一次任务的最新 200 条记录。");
         }
     }
+
+    private AlertDialog licenseDialog;
+
+    private void checkLicenseGate() {
+        if (!LicenseManager.isLocallyValid(this)) {
+            showLicenseDialog("请输入激活码以解锁「星火」");
+            return;
+        }
+        new Thread(() -> {
+            LicenseManager.Status st = LicenseManager.verifyOnline(this);
+            runOnUiThread(() -> {
+                if (!st.valid && !isFinishing()) {
+                    showLicenseDialog(st.message.isEmpty() ? "授权已失效，请重新激活" : st.message);
+                }
+            });
+        }).start();
+    }
+
+    private void showLicenseDialog(String tip) {
+        if (licenseDialog != null && licenseDialog.isShowing()) return;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int p = (int) (20 * getResources().getDisplayMetrics().density);
+        box.setPadding(p, p, p, p / 2);
+
+        TextView msg = new TextView(this);
+        msg.setText(tip + "\n本机设备码：" + LicenseManager.deviceId(this));
+        msg.setTextColor(0xFF4A4252);
+        msg.setTextSize(13);
+        box.addView(msg);
+
+        EditText codeInput = new EditText(this);
+        codeInput.setHint("输入激活码（如 MO-XXXX-XXXX-XXXX）");
+        codeInput.setSingleLine(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = (int) (12 * getResources().getDisplayMetrics().density);
+        box.addView(codeInput, lp);
+
+        TextView statusText = new TextView(this);
+        statusText.setTextColor(0xFFD62828);
+        statusText.setTextSize(12);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        sp.topMargin = (int) (8 * getResources().getDisplayMetrics().density);
+        box.addView(statusText, sp);
+
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("星火 · 软件激活")
+                .setView(box)
+                .setCancelable(false)
+                .setPositiveButton("立即激活", null)
+                .setNegativeButton("退出", (d, w) -> finish())
+                .create();
+
+        dlg.setOnShowListener(d -> dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String code = codeInput.getText().toString().trim();
+            if (code.length() < 6) {
+                statusText.setText("请输入有效的激活码");
+                return;
+            }
+            v.setEnabled(false);
+            statusText.setTextColor(0xFF6B5E7A);
+            statusText.setText("正在联网验证...");
+            new Thread(() -> {
+                LicenseManager.Status st = LicenseManager.activate(this, code);
+                runOnUiThread(() -> {
+                    v.setEnabled(true);
+                    if (st.valid) {
+                        dlg.dismiss();
+                        licenseDialog = null;
+                        Toast.makeText(this, "激活成功：" + LicenseManager.planName(this), Toast.LENGTH_SHORT).show();
+                    } else {
+                        statusText.setTextColor(0xFFD62828);
+                        statusText.setText(st.message);
+                    }
+                });
+            }).start();
+        }));
+        licenseDialog = dlg;
+        dlg.show();
+    }
+
 }
