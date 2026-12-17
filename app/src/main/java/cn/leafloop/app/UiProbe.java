@@ -486,7 +486,7 @@ class UiProbe {
                     || n.matches("(?:暂停|播放|视频进度|快进|倍速|静音|取消静音|全屏|弹幕|原声)(?:[,， ]*按钮)?")) {
                 hasSeekOrPlayer = true;
             }
-if (n.label().matches("^\\s*\\d{1,2}:\\d{2}\\s*/\\s*\\d{1,2}:\\d{2}\\s*$")) {
+            if (n.label().matches("^\\s*\\d{1,2}:\\d{2}\\s*/\\s*\\d{1,2}:\\d{2}\\s*$")) {
                 hasDurationText = true;
             }
         }

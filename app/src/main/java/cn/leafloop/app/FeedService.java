@@ -299,6 +299,7 @@ public final class FeedService extends AccessibilityService {
                         autoPausedAt = 0;
                         recoveryCycle = 0;
                         paused = false;
+                        lastActionAt = now();
                         if (pauseBtn != null) {
                             pauseBtn.setText("暂停");
                             pauseBtn.setBackground(bg(0x26FFFFFF, 10, 0x33FFFFFF, 1));
@@ -389,13 +390,10 @@ public final class FeedService extends AccessibilityService {
                             recoverToFeed("检测到验证/登录弹窗，尝试返回绕过");
                         } else {
                             if (!paused) {
-                                autoPaused = true;
-                                autoPausedAt = now();
-                                togglePause();
                                 String tip = plan.autoRecoverMinutes > 0
                                         ? "需完成安全验证（" + plan.autoRecoverMinutes + "分钟后自动重试）"
                                         : "需人工完成安全验证，处理后点「继续」";
-                                report(tip);
+                                enterAutoPause(tip);
                             }
                             after(1500, step);
                         }
@@ -706,7 +704,13 @@ public final class FeedService extends AccessibilityService {
             } else if (now() < deadline) {
                 after(650, this::opened);
             } else {
-                recoverToFeed("未识别到笔记详情，返回双列流");
+                paused = false;
+                autoPaused = false;
+                autoPausedAt = 0;
+                report("未识别到笔记详情，自动返回继续下一篇");
+                performGlobalAction(GLOBAL_ACTION_BACK);
+                deadline = now() + 6500;
+                after(gaussianDelay(1200, 260), this::awaitFeed);
             }
             return;
         }
@@ -1368,6 +1372,22 @@ public final class FeedService extends AccessibilityService {
         t.setMinHeight(dp(34));
         t.setOnClickListener(tap);
         return t;
+    }
+
+    private void enterAutoPause(String reason) {
+        if (paused) return;
+        paused = true;
+        autoPaused = true;
+        autoPausedAt = now();
+        if (pauseBtn != null) {
+            pauseBtn.setText("继续");
+            pauseBtn.setBackground(bg(0xFFE85D04, 10, 0x33FFFFFF, 1));
+        }
+        if (subStatus != null) {
+            subStatus.setText("PAUSED");
+            subStatus.setTextColor(0xFFFFD166);
+        }
+        report(reason);
     }
 
     private void togglePause() {
