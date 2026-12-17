@@ -745,8 +745,11 @@ public final class FeedService extends AccessibilityService {
             long step2 = (long) (remainMs * (0.30 + ThreadLocalRandom.current().nextDouble() * 0.14));
             long step3 = Math.max(850L, remainMs - step1 - step2);
 
-            final int maxSwipes = (initialCarousel != null)
-                    ? Math.min(initialCarousel.totalPages - initialCarousel.currentPage, ThreadLocalRandom.current().nextInt(1, 4))
+            final int remainingPages = (initialCarousel != null && initialCarousel.totalPages > 2)
+                    ? Math.max(0, initialCarousel.totalPages - initialCarousel.currentPage)
+                    : 0;
+            final int maxSwipes = remainingPages > 0
+                    ? Math.min(remainingPages, ThreadLocalRandom.current().nextInt(1, Math.min(4, remainingPages + 1)))
                     : 0;
 
             after(settleMs + step1, mid1 -> {
@@ -759,8 +762,10 @@ public final class FeedService extends AccessibilityService {
                 }
                 if (!currentIsVideo) {
                     UiProbe.CarouselInfo c1 = mid1.detectMultiImageCarousel();
-                    if (maxSwipes >= 1 && c1 != null && c1.canSwipeNext()) {
+                    if (c1 != null && c1.totalPages > 2 && maxSwipes >= 1 && c1.canSwipeNext()) {
                         mid1.swipeCarouselLeft(c1);
+                    } else if (c1 == null || c1.totalPages <= 2) {
+                        mid1.swipeDetailNatural(false);
                     }
                 }
 
@@ -771,8 +776,10 @@ public final class FeedService extends AccessibilityService {
                     if (mid2.detail() && mid2.sameNote(anchor) && !currentIsVideo) {
                         UiProbe.CarouselInfo c2 = mid2.detectMultiImageCarousel();
                         int roll = ThreadLocalRandom.current().nextInt(100);
-                        if (maxSwipes >= 2 && c2 != null && c2.canSwipeNext() && roll < 70) {
+                        if (c2 != null && c2.totalPages > 2 && maxSwipes >= 2 && c2.canSwipeNext() && roll < 70) {
                             mid2.swipeCarouselLeft(c2);
+                        } else if (roll < 55) {
+                            mid2.swipeDetailNatural(false);
                         }
                     }
                     after(step3, this::read);
@@ -1239,10 +1246,10 @@ public final class FeedService extends AccessibilityService {
 
             Rect box = new Rect();
             item.getBoundsInScreen(box);
-            int safeL = Math.max(4, box.left + Math.round(box.width() * 0.22f));
-            int safeR = Math.min(metrics.widthPixels - 4, box.right - Math.round(box.width() * 0.22f));
-            int safeT = Math.max(4, box.top + Math.round(box.height() * 0.22f));
-            int safeB = Math.min(metrics.heightPixels - 4, box.bottom - Math.round(box.height() * 0.22f));
+            int safeL = Math.max(4, box.left + Math.round(box.width() * 0.18f));
+            int safeR = Math.min(metrics.widthPixels - 4, box.right - Math.round(box.width() * 0.18f));
+            int safeT = Math.max(4, box.top + Math.round(box.height() * 0.18f));
+            int safeB = Math.min(metrics.heightPixels - 4, box.bottom - Math.round(box.height() * 0.18f));
 
             if (safeR <= safeL || safeB <= safeT) {
                 return act(index, AccessibilityNodeInfo.ACTION_CLICK, null);
@@ -1251,13 +1258,13 @@ public final class FeedService extends AccessibilityService {
             ThreadLocalRandom rnd = ThreadLocalRandom.current();
             float cx = (safeL + safeR) * 0.5f;
             float cy = (safeT + safeB) * 0.5f;
-            float rx = (safeR - safeL) * 0.22f;
-            float ry = (safeB - safeT) * 0.22f;
+            float rx = (safeR - safeL) * 0.20f;
+            float ry = (safeB - safeT) * 0.20f;
 
             float tapX = Math.max(safeL, Math.min(safeR, (float) (cx + rnd.nextGaussian() * rx)));
             float tapY = Math.max(safeT, Math.min(safeB, (float) (cy + rnd.nextGaussian() * ry)));
 
-            long holdMs = rnd.nextLong(52, 128);
+            long holdMs = rnd.nextLong(45, 116);
             Path path = new Path();
             path.moveTo(tapX, tapY);
             path.lineTo(tapX + rnd.nextFloat() * 2.6f - 1.3f, tapY + rnd.nextFloat() * 2.6f - 1.3f);
@@ -1269,20 +1276,43 @@ public final class FeedService extends AccessibilityService {
             return dispatched || act(index, AccessibilityNodeInfo.ACTION_CLICK, null);
         }
 
+        private Path buildKineticPath(float sx, float sy, float ex, float ey, float arcOffset, int steps) {
+            ThreadLocalRandom rnd = ThreadLocalRandom.current();
+            Path p = new Path();
+            p.moveTo(sx, sy);
+            float dx = ex - sx;
+            float dy = ey - sy;
+            float len = Math.max(1f, (float) Math.hypot(dx, dy));
+            float nx = -dy / len;
+            float ny = dx / len;
+            float jitterAmp = Math.min(4.2f, Math.max(1.2f, len * 0.008f));
+            for (int i = 1; i <= steps; i++) {
+                float u = i / (float) steps;
+                // Ease-Out 减速曲线：1 - (1 - u)^3
+                float inv = 1f - u;
+                float ease = 1f - inv * inv * inv;
+                // 拇指自然弧线（中间拱起，起止归零）
+                float arc = (float) Math.sin(Math.PI * u) * arcOffset;
+                float jitter = (i < steps) ? (float) (rnd.nextGaussian() * jitterAmp) : 0f;
+                float px = sx + dx * ease + nx * (arc + jitter);
+                float py = sy + dy * ease + ny * (arc + jitter);
+                p.lineTo(px, py);
+            }
+            return p;
+        }
+
         boolean swipeFeedNatural(boolean searchMode) {
             if (!activeFeed(searchMode) || nodes.isEmpty()) return false;
             ThreadLocalRandom rnd = ThreadLocalRandom.current();
-            float startX = metrics.widthPixels * (0.50f + rnd.nextFloat() * 0.18f);
-            float endX = startX - metrics.widthPixels * (0.02f + rnd.nextFloat() * 0.06f);
-            float startY = metrics.heightPixels * (0.70f + rnd.nextFloat() * 0.09f);
-            float endY = metrics.heightPixels * (0.22f + rnd.nextFloat() * 0.11f);
+            float startX = metrics.widthPixels * Math.max(0.38f, Math.min(0.76f, (float) (0.58 + rnd.nextGaussian() * 0.06)));
+            float driftX = metrics.widthPixels * (float) (rnd.nextGaussian() * 0.025 - 0.03);
+            float endX = Math.max(metrics.widthPixels * 0.20f, Math.min(metrics.widthPixels * 0.85f, startX + driftX));
+            float startY = metrics.heightPixels * Math.max(0.64f, Math.min(0.82f, (float) (0.74 + rnd.nextGaussian() * 0.035)));
+            float endY = metrics.heightPixels * Math.max(0.16f, Math.min(0.38f, (float) (0.27 + rnd.nextGaussian() * 0.04)));
 
-            long duration = Math.max(360L, Math.min(720L, Math.round(490 + rnd.nextGaussian() * 75)));
-            Path motion = new Path();
-            motion.moveTo(startX, startY);
-            float midX = (startX + endX) * 0.5f + metrics.widthPixels * (0.015f + rnd.nextFloat() * 0.028f);
-            float midY = startY + (endY - startY) * 0.42f;
-            motion.quadTo(midX, midY, endX, endY);
+            float arc = metrics.widthPixels * (0.018f + rnd.nextFloat() * 0.028f) * (rnd.nextBoolean() ? 1f : -1f);
+            long duration = Math.max(360L, Math.min(720L, Math.round(500 + rnd.nextGaussian() * 78)));
+            Path motion = buildKineticPath(startX, startY, endX, endY, arc, rnd.nextInt(12, 18));
 
             GestureDescription gesture = new GestureDescription.Builder()
                     .addStroke(new GestureDescription.StrokeDescription(motion, 0, duration)).build();
@@ -1292,21 +1322,21 @@ public final class FeedService extends AccessibilityService {
         void swipeDetailNatural(boolean scrollBackUp) {
             if (currentIsVideo || isVideoNote()) return;
             ThreadLocalRandom rnd = ThreadLocalRandom.current();
-            float startX = metrics.widthPixels * (0.48f + rnd.nextFloat() * 0.16f);
-            float endX = startX + (rnd.nextFloat() * 0.04f - 0.02f) * metrics.widthPixels;
+            float startX = metrics.widthPixels * Math.max(0.36f, Math.min(0.72f, (float) (0.55 + rnd.nextGaussian() * 0.055)));
+            float endX = startX + (float) (rnd.nextGaussian() * 0.022f) * metrics.widthPixels;
             float startY, endY;
             if (scrollBackUp) {
-                startY = metrics.heightPixels * (0.38f + rnd.nextFloat() * 0.06f);
-                endY = metrics.heightPixels * (0.58f + rnd.nextFloat() * 0.07f);
+                startY = metrics.heightPixels * Math.max(0.32f, Math.min(0.48f, (float) (0.40 + rnd.nextGaussian() * 0.03)));
+                endY = metrics.heightPixels * Math.max(0.54f, Math.min(0.70f, (float) (0.61 + rnd.nextGaussian() * 0.035)));
             } else {
-                startY = metrics.heightPixels * (0.63f + rnd.nextFloat() * 0.07f);
-                endY = metrics.heightPixels * (0.36f + rnd.nextFloat() * 0.09f);
+                startY = metrics.heightPixels * Math.max(0.58f, Math.min(0.74f, (float) (0.66 + rnd.nextGaussian() * 0.035)));
+                endY = metrics.heightPixels * Math.max(0.30f, Math.min(0.46f, (float) (0.38 + rnd.nextGaussian() * 0.04)));
             }
-            Path motion = new Path();
-            motion.moveTo(startX, startY);
-            motion.quadTo((startX + endX) * 0.5f + 14f, (startY + endY) * 0.5f, endX, endY);
+            float arc = metrics.widthPixels * (0.012f + rnd.nextFloat() * 0.022f) * (rnd.nextBoolean() ? 1f : -1f);
+            long duration = Math.max(340L, Math.min(620L, Math.round(460 + rnd.nextGaussian() * 65)));
+            Path motion = buildKineticPath(startX, startY, endX, endY, arc, rnd.nextInt(10, 16));
             GestureDescription gesture = new GestureDescription.Builder()
-                    .addStroke(new GestureDescription.StrokeDescription(motion, 0, rnd.nextLong(370, 580))).build();
+                    .addStroke(new GestureDescription.StrokeDescription(motion, 0, duration)).build();
             dispatchGesture(gesture, null, null);
         }
 
@@ -1320,16 +1350,16 @@ public final class FeedService extends AccessibilityService {
             float boxW = Math.max(200f, boxR - boxL);
             float boxH = Math.max(160f, boxB - boxT);
 
-            float startX = boxL + boxW * (0.75f + rnd.nextFloat() * 0.09f);
-            float endX = boxL + boxW * (0.20f + rnd.nextFloat() * 0.08f);
-            float startY = boxT + boxH * (0.42f + rnd.nextFloat() * 0.16f);
-            float endY = startY + boxH * (rnd.nextFloat() * 0.04f - 0.02f);
+            float startX = boxL + boxW * Math.max(0.68f, Math.min(0.86f, (float) (0.78 + rnd.nextGaussian() * 0.035)));
+            float endX = boxL + boxW * Math.max(0.14f, Math.min(0.32f, (float) (0.22 + rnd.nextGaussian() * 0.035)));
+            float startY = boxT + boxH * Math.max(0.36f, Math.min(0.64f, (float) (0.50 + rnd.nextGaussian() * 0.055)));
+            float endY = startY + boxH * (float) (rnd.nextGaussian() * 0.022);
 
-            Path motion = new Path();
-            motion.moveTo(startX, startY);
-            motion.quadTo((startX + endX) * 0.5f, startY - 12f, endX, endY);
+            float arc = boxH * (0.015f + rnd.nextFloat() * 0.025f) * -1f;
+            long duration = Math.max(280L, Math.min(500L, Math.round(375 + rnd.nextGaussian() * 52)));
+            Path motion = buildKineticPath(startX, startY, endX, endY, arc, rnd.nextInt(10, 15));
             GestureDescription gesture = new GestureDescription.Builder()
-                    .addStroke(new GestureDescription.StrokeDescription(motion, 0, rnd.nextLong(310, 470))).build();
+                    .addStroke(new GestureDescription.StrokeDescription(motion, 0, duration)).build();
             dispatchGesture(gesture, null, null);
         }
 
