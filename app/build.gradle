@@ -1,17 +1,30 @@
-plugins { id 'com.android.application' }
+plugins {
+    id 'com.android.application'
+}
 
 android {
-    namespace 'cn.leafloop.app'
-    compileSdk 35
+    namespace 'cn.xinghai.app'
+    compileSdk 34
+
     defaultConfig {
-        applicationId 'cn.leafloop.app'
+        applicationId "cn.xinghai.app"
         minSdk 26
-        targetSdk 35
+        targetSdk 34
         versionCode 1
-        versionName '1.0.0'
+        versionName "1.0.0"
     }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+dependencies {
 }

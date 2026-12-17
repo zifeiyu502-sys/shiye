@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>星海 · 离线开卡后台（免设备码）</title>
+<style>
+  *{box-sizing:border-box}
+  body{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#f0f6fb;color:#0a192f;margin:0;padding:24px;}
+  .wrap{max-width:760px;margin:0 auto;}
+  .card{background:#fff;border:1px solid #d6e6f2;border-radius:16px;padding:20px;margin-bottom:16px;box-shadow:0 4px 16px rgba(26,20,35,.04);}
+  h1{margin:0 0 6px;font-size:22px;color:#0077b6;}
+  .sub{margin:0 0 16px;color:#6b5e7a;font-size:13px;line-height:1.5;}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px;}
+  label{font-size:13px;color:#4a4252;font-weight:600;}
+  select,input,button{padding:10px 14px;border-radius:10px;border:1px solid #ddd;font-size:14px;outline:none;}
+  select:focus,input:focus{border-color:#0077b6;}
+  button{background:#0077b6;color:#fff;border:none;cursor:pointer;font-weight:600;transition:.15s;}
+  button:hover{background:#005b8e;}
+  button.sec{background:#e0f7fa;color:#0077b6;}
+  button.sec:hover{background:#b2ebf2;}
+  button.ghost{background:#f3eff7;color:#4a4252;}
+  textarea{width:100%;height:220px;padding:12px;border-radius:12px;border:1px solid #d6e6f2;background:#f5fafe;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:14px;line-height:1.7;resize:vertical;}
+  table{width:100%;border-collapse:collapse;font-size:13px;}
+  th,td{padding:9px 8px;border-bottom:1px solid #d6e6f2;text-align:left;}
+  th{color:#6b5e7a;font-weight:600;}
+  code{font-family:ui-monospace,monospace;background:#e0f7fa;color:#0077b6;padding:2px 6px;border-radius:6px;}
+  .badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:600;}
+  .b-MO{background:#e8f5e9;color:#2e7d32;}
+  .b-QT{background:#e3f2fd;color:#1565c0;}
+  .b-YR{background:#fff3e0;color:#e65100;}
+  .empty{color:#9a8fa6;text-align:center;padding:16px 0;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>星海 · 离线开卡后台</h1>
+    <p class="sub">无需联网、无需填写客户设备码。生成的激活码由 <code>HMAC-SHA256</code> 签名，客户端离线秒验证并自动按卡种开始计时。</p>
+
+    <div class="row">
+      <label for="secret">签名密钥</label>
+      <input id="secret" type="text" value="STARSEA_OFFLINE_KEY_2026_V1" style="flex:1;min-width:220px;font-family:ui-monospace,monospace;"/>
+    </div>
+
+    <div class="row">
+      <label for="plan">卡种</label>
+      <select id="plan">
+        <option value="MO">月卡 (30天)</option>
+        <option value="QT">季卡 (90天)</option>
+        <option value="YR">年卡 (365天)</option>
+      </select>
+      <label for="qty">数量</label>
+      <input id="qty" type="number" min="1" max="500" value="10" style="width:90px"/>
+      <button onclick="generate()">批量生成卡密</button>
+      <button class="sec" onclick="copyAll()">复制全部</button>
+      <button class="ghost" onclick="exportTxt()">导出 TXT</button>
+    </div>
+
+    <textarea id="out" readonly placeholder="点击「批量生成卡密」后，激活码会显示在这里..."></textarea>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+      <b>最近生成记录（仅保存在当前浏览器）</b>
+      <button class="ghost" onclick="clearHistory()">清空记录</button>
+    </div>
+    <table>
+      <thead>
+        <tr><th>卡密</th><th>类型</th><th>生成时间</th><th>操作</th></tr>
+      </thead>
+      <tbody id="history"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const STORE_KEY = "starsea_offline_keygen_history";
+const LABEL = { MO: "月卡 · 30天", QT: "季卡 · 90天", YR: "年卡 · 365天" };
+
+function rand4() {
+  let s = "";
+  const arr = new Uint8Array(4);
+  crypto.getRandomValues(arr);
+  for (let i = 0; i < 4; i++) s += ALPHABET[arr[i] % ALPHABET.length];
+  return s;
+}
+
+async function hmacSign(secret, data) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(data)));
+  let out = "";
+  for (let i = 0; i < 4; i++) out += ALPHABET[sig[i] % ALPHABET.length];
+  return out;
+}
+
+async function generate() {
+  const secret = document.getElementById("secret").value.trim();
+  if (!secret) { alert("请填写签名密钥（需与 LicenseManager.java 中一致）"); return; }
+  const prefix = document.getElementById("plan").value;
+  const qty = Math.max(1, Math.min(500, parseInt(document.getElementById("qty").value || "1", 10)));
+  const codes = [];
+  const nowStr = new Date().toLocaleString();
+  const list = JSON.parse(localStorage.getItem(STORE_KEY) || "[]");
+
+  for (let i = 0; i < qty; i++) {
+    const p1 = rand4();
+    const p2 = rand4();
+    const sig = await hmacSign(secret, prefix + ":" + p1 + p2);
+    const code = `${prefix}-${p1}-${p2}-${sig}`;
+    codes.push(code);
+    list.unshift({ code, prefix, time: nowStr });
+  }
+  document.getElementById("out").value = codes.join("\n");
+  localStorage.setItem(STORE_KEY, JSON.stringify(list.slice(0, 200)));
+  renderHistory();
+}
+
+function copyText(text, msg) {
+  if (!text) return;
+  navigator.clipboard.writeText(text).then(() => alert(msg || "已复制"));
+}
+
+function copyAll() {
+  const el = document.getElementById("out");
+  if (!el.value) { alert("暂无卡密可复制"); return; }
+  copyText(el.value, "已复制本次生成的全部激活码");
+}
+
+function exportTxt() {
+  const text = document.getElementById("out").value;
+  if (!text) { alert("暂无卡密可导出"); return; }
+  const prefix = document.getElementById("plan").value;
+  const blob = new Blob([text + "\n"], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `starsea-${prefix}-codes-${Date.now()}.txt`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function clearHistory() {
+  if (!confirm("确定清空浏览器中保存的历史生成记录？")) return;
+  localStorage.removeItem(STORE_KEY);
+  renderHistory();
+}
+
+function renderHistory() {
+  const tbody = document.getElementById("history");
+  const list = JSON.parse(localStorage.getItem(STORE_KEY) || "[]");
+  if (!list.length) {
+    tbody.innerHTML = '<tr><td colspan="4" class="empty">暂无生成记录</td></tr>';
+    return;
+  }
+  tbody.innerHTML = list.map(item => `
+    <tr>
+      <td><code>${item.code}</code></td>
+      <td><span class="badge b-${item.prefix}">${LABEL[item.prefix] || item.prefix}</span></td>
+      <td>${item.time}</td>
+      <td><button class="sec" style="padding:4px 10px;font-size:12px;" onclick="copyText('${item.code}','已复制 ${item.code}')">复制</button></td>
+    </tr>
+  `).join("");
+}
+
+renderHistory();
+</script>
+</body>
+</html>
