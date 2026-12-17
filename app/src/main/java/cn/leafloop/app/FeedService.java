@@ -722,25 +722,25 @@ public final class FeedService extends AccessibilityService {
                     after(450, this::read);
                     return;
                 }
-                if (!mid1.isVideoNote()) {
+                if (mid1.isVideoNote()) {
+                    currentIsVideo = true;
+                }
+                if (!currentIsVideo) {
                     UiProbe.CarouselInfo c1 = mid1.detectMultiImageCarousel();
                     if (maxSwipes >= 1 && c1 != null && c1.canSwipeNext()) {
                         mid1.swipeCarouselLeft(c1);
-                    } else {
-                        mid1.swipeDetailNatural(false);
                     }
                 }
 
                 after(step2, mid2 -> {
-                    if (mid2.detail() && mid2.sameNote(anchor) && !mid2.isVideoNote()) {
+                    if (mid2.isVideoNote()) {
+                        currentIsVideo = true;
+                    }
+                    if (mid2.detail() && mid2.sameNote(anchor) && !currentIsVideo) {
                         UiProbe.CarouselInfo c2 = mid2.detectMultiImageCarousel();
                         int roll = ThreadLocalRandom.current().nextInt(100);
                         if (maxSwipes >= 2 && c2 != null && c2.canSwipeNext() && roll < 70) {
                             mid2.swipeCarouselLeft(c2);
-                        } else if (roll < 55) {
-                            mid2.swipeDetailNatural(false);
-                        } else if (roll < 78) {
-                            mid2.swipeDetailNatural(true);
                         }
                     }
                     after(step3, this::read);

@@ -470,20 +470,27 @@ class UiProbe {
     private boolean videoRail() {
         int rightRailHits = 0;
         boolean hasSeekOrPlayer = false;
+        boolean hasDurationText = false;
         for (Node n : nodes) {
             if (!n.visible) continue;
-            if (n.x() > 780 && n.y() > 240 && n.y() < 920) {
+            if (n.x() > 760 && n.y() > 220 && n.y() < 930) {
                 if (n.matches(LIKE + "|" + LIKED + "|" + SAVE + "|" + SAVED + "|" + COMMENT)) {
                     rightRailHits++;
                 }
             }
             if (n.cls.contains("SeekBar")
-                    || n.id.matches(".*(?:video_player|player_view|seek_bar|video_progress|surface_view|texture_view|ijk_player).*")
-                    || n.matches("(?:暂停|播放|视频进度|快进|倍速)(?:[,， ]*按钮)?")) {
+                    || n.cls.contains("VideoView")
+                    || n.cls.contains("SurfaceView")
+                    || n.cls.contains("TextureView")
+                    || n.id.matches(".*(?:video_player|player_view|seek_bar|video_progress|surface_view|texture_view|ijk_player|exo_player|video_container|play_btn|mute_btn|danmaku|fullscreen).*")
+                    || n.matches("(?:暂停|播放|视频进度|快进|倍速|静音|取消静音|全屏|弹幕|原声)(?:[,， ]*按钮)?")) {
                 hasSeekOrPlayer = true;
             }
+            if (n.label().matches("^\s*\d{1,2}:\d{2}\s*/\s*\d{1,2}:\d{2}\s*$")) {
+                hasDurationText = true;
+            }
         }
-        return rightRailHits >= 2 || (hasSeekOrPlayer && rightRailHits >= 1);
+        return rightRailHits >= 2 || hasSeekOrPlayer || hasDurationText;
     }
 
     private boolean inActions(Node n, boolean video) {
