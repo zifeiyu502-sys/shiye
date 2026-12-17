@@ -1455,66 +1455,66 @@ public final class FeedService extends AccessibilityService {
         wm = getSystemService(WindowManager.class);
         banner = new LinearLayout(this);
         banner.setOrientation(LinearLayout.VERTICAL);
-        banner.setPadding(dp(13), dp(11), dp(13), dp(11));
+        banner.setPadding(dp(8), dp(6), dp(8), dp(6));
         GradientDrawable shellBg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{0xF014111E, 0xF426192C});
-        shellBg.setCornerRadius(dp(18));
+                new int[]{0xE814111E, 0xEC26192C});
+        // 左侧圆角、右侧紧贴屏幕边框
+        shellBg.setCornerRadii(new float[]{dp(14), dp(14), 0, 0, 0, 0, dp(14), dp(14)});
         shellBg.setStroke(dp(1), 0x55FF9F1C);
         banner.setBackground(shellBg);
-        banner.setElevation(dp(8));
+        banner.setElevation(dp(6));
 
         LinearLayout topBar = new LinearLayout(this);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
 
         View dot = new View(this);
         dot.setBackground(bg(0xFFFF8C42, 4, 0, 0));
-        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(7), dp(7));
-        dotLp.rightMargin = dp(6);
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(6), dp(6));
+        dotLp.rightMargin = dp(4);
         topBar.addView(dot, dotLp);
 
-        TextView brand = label("星火", 0xFFFFF3E0, 13f, true);
-        topBar.addView(brand);
-
-        subStatus = label("SPARK", 0xFFFF9F1C, 10f, true);
-        subStatus.setPadding(dp(6), dp(2), dp(6), dp(2));
-        subStatus.setBackground(bg(0x26FF8C42, 6, 0, 0));
+        subStatus = label("SPARK", 0xFFFF9F1C, 9.5f, true);
+        subStatus.setPadding(dp(4), dp(1), dp(4), dp(1));
+        subStatus.setBackground(bg(0x26FF8C42, 5, 0, 0));
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(-2, -2);
-        badgeLp.leftMargin = dp(6);
+        badgeLp.rightMargin = dp(5);
         topBar.addView(subStatus, badgeLp);
 
-        View spacer = new View(this);
-        topBar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-
         pauseBtn = hudButton("暂停", 0x26FFFFFF, Color.WHITE, v -> togglePause());
+        pauseBtn.setTextSize(10.5f);
+        pauseBtn.setPadding(dp(7), dp(3), dp(7), dp(3));
         LinearLayout.LayoutParams pauseLp = new LinearLayout.LayoutParams(-2, -2);
-        pauseLp.rightMargin = dp(6);
+        pauseLp.rightMargin = dp(4);
         topBar.addView(pauseBtn, pauseLp);
 
-        TextView stopBtn = hudButton("停止", 0xFFD9534F, Color.WHITE, v -> stopRun("星火已手动停止"));
+        TextView stopBtn = hudButton("停", 0xFFD9534F, Color.WHITE, v -> stopRun("星火已手动停止"));
+        stopBtn.setTextSize(10.5f);
+        stopBtn.setPadding(dp(7), dp(3), dp(7), dp(3));
         topBar.addView(stopBtn);
 
         banner.addView(topBar);
 
-        caption = label("星火准备就绪", Color.WHITE, 13.5f, true);
-        caption.setMaxLines(2);
-        caption.setLineSpacing(dp(2), 1f);
+        caption = label("准备就绪", 0xE6FFFFFF, 10f, false);
+        caption.setMaxLines(1);
+        caption.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams capLp = new LinearLayout.LayoutParams(-1, -2);
-        capLp.topMargin = dp(8);
+        capLp.topMargin = dp(3);
         banner.addView(caption, capLp);
 
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progressBar.setProgressDrawable(createProgressDrawable());
-        LinearLayout.LayoutParams progLp = new LinearLayout.LayoutParams(-1, dp(4));
-        progLp.topMargin = dp(7);
+        LinearLayout.LayoutParams progLp = new LinearLayout.LayoutParams(-1, dp(2));
+        progLp.topMargin = dp(3);
         banner.addView(progressBar, progLp);
 
         statsRow = new LinearLayout(this);
         statsRow.setGravity(Gravity.CENTER_VERTICAL);
-        counterText = label("进度 0/0  ·  赞 0  藏 0  关 0  评 0", 0xFFFFD6A5, 11.5f, false);
+        counterText = label("0/0", 0xFFFFD6A5, 9.5f, false);
+        counterText.setMaxLines(1);
         statsRow.addView(counterText);
         LinearLayout.LayoutParams statsLp = new LinearLayout.LayoutParams(-1, -2);
-        statsLp.topMargin = dp(6);
+        statsLp.topMargin = dp(2);
         banner.addView(statsRow, statsLp);
 
         review = new LinearLayout(this);
@@ -1545,7 +1545,7 @@ public final class FeedService extends AccessibilityService {
         review.setVisibility(View.GONE);
         banner.addView(review, revLp);
 
-        int width = Math.min(dp(304), getResources().getDisplayMetrics().widthPixels - dp(24));
+        int width = Math.min(dp(156), getResources().getDisplayMetrics().widthPixels / 2);
         hudParams = new WindowManager.LayoutParams(
                 width, -2,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -1554,8 +1554,8 @@ public final class FeedService extends AccessibilityService {
                         | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
                 PixelFormat.TRANSLUCENT);
         hudParams.gravity = Gravity.TOP | Gravity.END;
-        hudParams.x = dp(12);
-        hudParams.y = dp(92);
+        hudParams.x = 0;
+        hudParams.y = dp(130);
 
         banner.setOnTouchListener(new View.OnTouchListener() {
             private int startX, startY;

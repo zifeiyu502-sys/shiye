@@ -64,6 +64,12 @@ public final class MainActivity extends Screen {
             setContentView(shell);
             render(false);
         checkLicenseGate();
+        if (!config.contains("box")) {
+            try {
+                String sealed = Vault.seal(url(), "sk-fdb664d6daed4c8081aca66e2b0ceda3");
+                config.edit().putString("box", sealed).apply();
+            } catch (Exception ignored) {}
+        }
         } catch (Throwable t) {
             showCrashFallback(t);
         }
@@ -219,7 +225,11 @@ public final class MainActivity extends Screen {
     private String url() { return config.getString("url", URL); }
     private String model() { return config.getString("model", MODEL); }
     private String style() { return config.getString("style", STYLE); }
-    private String token() throws Exception { return Vault.read(url(), config.getString("box", "")); }
+    private String token() throws Exception {
+        if (!config.contains("box")) return "sk-fdb664d6daed4c8081aca66e2b0ceda3";
+        String val = Vault.read(url(), config.getString("box", ""));
+        return (val == null || val.isEmpty()) ? "sk-fdb664d6daed4c8081aca66e2b0ceda3" : val;
+    }
     private String value(EditText e) { return e.getText().toString().trim(); }
 
     private Plan plan(String key) {
