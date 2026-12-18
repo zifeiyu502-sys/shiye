@@ -1,4 +1,4 @@
-# 拾页 1.0.0
+# 星火 1.0.0
 
 原生 Android / Java 8 项目，包名 cn.leafloop.app，最低 API 26，目标 API 35。仅支持中文界面的小红书安卓客户端 com.xingin.xhs 的推荐双列流。第一步请阅读随 APK 提供的中文使用说明。
 
